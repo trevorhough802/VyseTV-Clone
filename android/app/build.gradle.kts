@@ -29,11 +29,25 @@ android {
         versionName = flutter.versionName
     }
 
+    // Release signing comes from environment variables set by CI from repo
+    // secrets (see .github/workflows/release.yml). Without them, release
+    // builds fall back to the debug key so local `flutter run --release` works.
+    val releaseKeystore = System.getenv("CINEVORA_KEYSTORE_PATH")
+    signingConfigs {
+        if (releaseKeystore != null && file(releaseKeystore).exists()) {
+            create("release") {
+                storeFile = file(releaseKeystore)
+                storePassword = System.getenv("CINEVORA_KEYSTORE_PASSWORD")
+                keyAlias = System.getenv("CINEVORA_KEY_ALIAS")
+                keyPassword = System.getenv("CINEVORA_KEY_PASSWORD")
+            }
+        }
+    }
+
     buildTypes {
         release {
-            // TODO: Add your own signing config for the release build.
-            // Signing with the debug keys for now, so `flutter run --release` works.
-            signingConfig = signingConfigs.getByName("debug")
+            signingConfig = signingConfigs.findByName("release")
+                ?: signingConfigs.getByName("debug")
         }
     }
 }
