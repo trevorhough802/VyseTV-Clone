@@ -8,7 +8,9 @@ import '../../metadata/metadata_repository.dart';
 import '../../metadata/models.dart';
 import '../../widgets/effects.dart';
 import '../../widgets/media_cards.dart';
+import '../../sources/models.dart';
 import '../library/library_store.dart';
+import '../sources/source_picker.dart';
 import 'trailer_dialog.dart';
 
 class DetailsPage extends ConsumerStatefulWidget {
@@ -276,16 +278,24 @@ class _Header extends ConsumerWidget {
             runSpacing: 12,
             children: [
               GlowButton(
-                label: 'Find streams',
+                label: item.type == MediaType.series
+                    ? 'Play S1 E1'
+                    : 'Find streams',
                 icon: Icons.play_arrow_rounded,
-                onPressed: () => ScaffoldMessenger.of(context).showSnackBar(
-                  const SnackBar(
-                    content: Text(
-                      'Stream sources (TorBox, Stremio addons) arrive in the '
-                      'next milestone.',
-                    ),
-                  ),
-                ),
+                onPressed: d == null
+                    ? null
+                    : () => showSourcePicker(
+                        context,
+                        item.type == MediaType.series
+                            ? StreamRequest(
+                                item: d.item,
+                                season: d.seasons.isEmpty
+                                    ? 1
+                                    : d.seasons.first.number,
+                                episode: 1,
+                              )
+                            : StreamRequest(item: d.item),
+                      ),
               ),
               if (d != null && d.trailerYoutubeKeys.isNotEmpty)
                 GlassButton(
@@ -499,7 +509,7 @@ class _EpisodesState extends ConsumerState<_Episodes> {
               key: ValueKey(_season),
               children: [
                 for (final (i, e) in eps.indexed)
-                  _EpisodeTile(episode: e)
+                  _EpisodeTile(episode: e, show: d.item)
                       .animate()
                       .fadeIn(delay: (30 * i.clamp(0, 12)).ms)
                       .slideX(begin: 0.05),
@@ -527,8 +537,9 @@ class _EpisodesState extends ConsumerState<_Episodes> {
 }
 
 class _EpisodeTile extends StatefulWidget {
-  const _EpisodeTile({required this.episode});
+  const _EpisodeTile({required this.episode, required this.show});
   final Episode episode;
+  final MediaItem show;
 
   @override
   State<_EpisodeTile> createState() => _EpisodeTileState();
@@ -558,11 +569,13 @@ class _EpisodeTileState extends State<_EpisodeTile> {
           borderRadius: BorderRadius.circular(16),
           onHover: (v) => setState(() => _hot = v),
           onFocusChange: (v) => setState(() => _hot = v),
-          onTap: () => ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(
-              content: Text(
-                '${e.code}: stream sources arrive in the next milestone.',
-              ),
+          onTap: () => showSourcePicker(
+            context,
+            StreamRequest(
+              item: widget.show,
+              season: e.season,
+              episode: e.episode,
+              episodeTitle: e.title,
             ),
           ),
           child: Padding(
