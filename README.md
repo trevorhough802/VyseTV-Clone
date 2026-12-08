@@ -2,7 +2,7 @@
 
 A cross-platform media aggregator. Search for any movie or show, and Cinevora finds playable sources from your TorBox cache, Stremio-compatible addons, or VyseTV-style servers, then plays them in a built-in hardware-accelerated player.
 
-> Status: planning. No app code yet.
+> Status: milestone 1 (app shell, metadata, home hero with trailers, discover, search, details, cast, library). Stream sources, the full player and Discord presence are next.
 
 ## Platforms
 
@@ -62,15 +62,44 @@ Supporting packages (proposed):
 
 Alternatives considered: Electron or Tauri (weak Android story, no first-class native HW player), React Native (Windows support is weaker), Kotlin Multiplatform (Windows UI less mature).
 
-## Project layout (planned)
+## Roadmap
+
+| Milestone | Scope | Status |
+| --- | --- | --- |
+| 1 | Scaffold, navigation, theme and effects, TMDB + Cinemeta metadata, home hero with autoplaying trailers, Discover, Search, Details with cast and episodes, person pages, Library, Settings | Done |
+| 2 | Stream sources: TorBox cache search, Stremio addon manager and `stream` resource, VyseTV-style servers, ranked source picker | Next |
+| 3 | Full player: custom controls, subtitles, audio tracks, resume, watch history, continue watching | Planned |
+| 4 | Discord Rich Presence on desktop, Android TV focus polish | Planned |
+
+## Getting started
+
+Requires Flutter 3.50 or newer.
+
+```sh
+flutter pub get
+flutter run -d windows        # or: -d <android device>, -d macos, -d linux
+```
+
+Linux also needs `libmpv-dev` (Ubuntu/Debian: `sudo apt install libmpv-dev`).
+
+The app works with no keys at all: without a TMDB key it uses Cinemeta for metadata. To use TMDB, paste a v3 API key or v4 read access token in **Settings**, or bake one into a personal build:
+
+```sh
+flutter run --dart-define=TMDB_KEY=your_key
+```
+
+Every push builds an Android APK and a Windows folder in GitHub Actions (see the **Build** workflow's artifacts).
+
+## Project layout
 
 ```
 lib/
-  core/        # config, networking, storage
-  sources/     # torbox, stremio_addons, vysetv
-  metadata/    # tmdb, cinemeta, youtube
-  features/    # home, discover, search, details, library, player, settings
-  platform/    # discord presence, platform channels
+  core/        # settings, theme, router
+  metadata/    # TMDB + Cinemeta clients behind one interface, YouTube trailers
+  features/    # shell, home, discover, search, details, person, library, settings
+  widgets/     # cards, rows, glass, glow buttons, skeletons, player controls
+  sources/     # (milestone 2) torbox, stremio addons, vysetv
+  platform/    # (milestone 4) discord presence
 ```
 
 ## Configuration

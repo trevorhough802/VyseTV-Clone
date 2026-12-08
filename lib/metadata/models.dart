@@ -1,0 +1,209 @@
+/// Provider-neutral metadata models shared by TMDB and Cinemeta.
+library;
+
+enum MediaType {
+  movie,
+  series;
+
+  String get label => this == movie ? 'Movie' : 'Series';
+
+  /// Path segment used by Stremio addons and our router.
+  String get stremio => this == movie ? 'movie' : 'series';
+
+  /// Path segment used by TMDB.
+  String get tmdb => this == movie ? 'movie' : 'tv';
+
+  static MediaType parse(String s) =>
+      (s == 'series' || s == 'tv') ? MediaType.series : MediaType.movie;
+}
+
+/// A movie or show as it appears in rows, grids and the library.
+///
+/// [id] is the provider-specific id used for routing: `tmdb:<n>` for TMDB
+/// items and `tt...` for Cinemeta items. [imdbId] is the common key that
+/// stream sources (TorBox, Stremio addons) use.
+class MediaItem {
+  const MediaItem({
+    required this.id,
+    required this.type,
+    required this.title,
+    this.imdbId,
+    this.overview,
+    this.posterUrl,
+    this.backdropUrl,
+    this.logoUrl,
+    this.year,
+    this.rating,
+    this.genres = const [],
+  });
+
+  final String id;
+  final MediaType type;
+  final String title;
+  final String? imdbId;
+  final String? overview;
+  final String? posterUrl;
+  final String? backdropUrl;
+  final String? logoUrl;
+  final int? year;
+  final double? rating;
+  final List<String> genres;
+
+  String get key => '${type.stremio}/$id';
+
+  Map<String, dynamic> toJson() => {
+    'id': id,
+    'type': type.stremio,
+    'title': title,
+    'imdbId': imdbId,
+    'overview': overview,
+    'posterUrl': posterUrl,
+    'backdropUrl': backdropUrl,
+    'logoUrl': logoUrl,
+    'year': year,
+    'rating': rating,
+    'genres': genres,
+  };
+
+  factory MediaItem.fromJson(Map<String, dynamic> j) => MediaItem(
+    id: j['id'] as String,
+    type: MediaType.parse(j['type'] as String),
+    title: j['title'] as String,
+    imdbId: j['imdbId'] as String?,
+    overview: j['overview'] as String?,
+    posterUrl: j['posterUrl'] as String?,
+    backdropUrl: j['backdropUrl'] as String?,
+    logoUrl: j['logoUrl'] as String?,
+    year: j['year'] as int?,
+    rating: (j['rating'] as num?)?.toDouble(),
+    genres: (j['genres'] as List?)?.cast<String>() ?? const [],
+  );
+
+  @override
+  bool operator ==(Object other) => other is MediaItem && other.key == key;
+
+  @override
+  int get hashCode => key.hashCode;
+}
+
+class CastMember {
+  const CastMember({
+    required this.name,
+    this.id,
+    this.character,
+    this.photoUrl,
+  });
+
+  /// `tmdb:<n>` when the person can be opened, otherwise null.
+  final String? id;
+  final String name;
+  final String? character;
+  final String? photoUrl;
+}
+
+class Episode {
+  const Episode({
+    required this.season,
+    required this.episode,
+    required this.title,
+    this.overview,
+    this.stillUrl,
+    this.airDate,
+    this.runtime,
+    this.rating,
+  });
+
+  final int season;
+  final int episode;
+  final String title;
+  final String? overview;
+  final String? stillUrl;
+  final DateTime? airDate;
+  final int? runtime;
+  final double? rating;
+
+  String get code =>
+      'S${season.toString().padLeft(2, '0')}E${episode.toString().padLeft(2, '0')}';
+}
+
+class SeasonSummary {
+  const SeasonSummary({
+    required this.number,
+    required this.name,
+    this.episodeCount,
+    this.posterUrl,
+  });
+
+  final int number;
+  final String name;
+  final int? episodeCount;
+  final String? posterUrl;
+}
+
+class MediaDetails {
+  const MediaDetails({
+    required this.item,
+    this.tagline,
+    this.runtime,
+    this.releaseDate,
+    this.status,
+    this.cast = const [],
+    this.directors = const [],
+    this.trailerYoutubeKeys = const [],
+    this.seasons = const [],
+    this.episodes = const [],
+    this.recommendations = const [],
+  });
+
+  final MediaItem item;
+  final String? tagline;
+  final int? runtime;
+  final String? releaseDate;
+  final String? status;
+  final List<CastMember> cast;
+  final List<String> directors;
+  final List<String> trailerYoutubeKeys;
+  final List<SeasonSummary> seasons;
+
+  /// Pre-loaded episodes (Cinemeta returns all of them with the meta).
+  /// TMDB loads them per season instead.
+  final List<Episode> episodes;
+  final List<MediaItem> recommendations;
+}
+
+class Person {
+  const Person({
+    required this.id,
+    required this.name,
+    this.biography,
+    this.photoUrl,
+    this.birthday,
+    this.placeOfBirth,
+    this.knownFor,
+    this.credits = const [],
+  });
+
+  final String id;
+  final String name;
+  final String? biography;
+  final String? photoUrl;
+  final String? birthday;
+  final String? placeOfBirth;
+  final String? knownFor;
+  final List<MediaItem> credits;
+}
+
+class Genre {
+  const Genre(this.id, this.name);
+
+  /// TMDB numeric id as a string, or the genre name for Cinemeta.
+  final String id;
+  final String name;
+}
+
+/// A named list of items for a row on the home page.
+class Catalog {
+  const Catalog(this.title, this.items);
+  final String title;
+  final List<MediaItem> items;
+}

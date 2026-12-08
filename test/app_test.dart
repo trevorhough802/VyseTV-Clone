@@ -1,0 +1,185 @@
+import 'package:cinevora/app.dart';
+import 'package:cinevora/core/router.dart';
+import 'package:cinevora/core/settings.dart';
+import 'package:cinevora/features/library/library_store.dart';
+import 'package:cinevora/metadata/metadata_provider.dart';
+import 'package:cinevora/metadata/metadata_repository.dart';
+import 'package:cinevora/metadata/models.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:sembast/sembast_memory.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+/// Offline provider with image-less items so no network is touched.
+class FakeMetadata implements MetadataProvider {
+  static MediaItem item(int i, MediaType t) => MediaItem(
+    id: 'tt$i',
+    imdbId: 'tt$i',
+    type: t,
+    title: '${t.label} number $i with a long title',
+    overview: 'Overview $i. ' * 10,
+    year: 2000 + i,
+    rating: 7.2,
+    backdropUrl: 'https://example.invalid/b$i.jpg',
+    genres: const ['Drama', 'Sci-Fi'],
+  );
+
+  @override
+  String get name => 'Fake';
+  @override
+  bool get supportsPeople => true;
+
+  @override
+  Future<List<MediaItem>> catalog(
+    MediaType type,
+    CatalogKind kind, {
+    int page = 1,
+  }) async => [for (var i = 0; i < 12; i++) item(i + page * 100, type)];
+
+  @override
+  Future<List<Genre>> genres(MediaType type) async => const [
+    Genre('Drama', 'Drama'),
+    Genre('Comedy', 'Comedy'),
+  ];
+
+  @override
+  Future<List<MediaItem>> byGenre(
+    MediaType type,
+    Genre genre, {
+    int page = 1,
+  }) => catalog(type, CatalogKind.popular, page: page);
+
+  @override
+  Future<List<MediaItem>> search(String query) async => [
+    item(1, MediaType.movie),
+    item(2, MediaType.series),
+  ];
+
+  @override
+  Future<MediaDetails> details(MediaType type, String id) async => MediaDetails(
+    item: item(int.parse(id.substring(2)), type),
+    tagline: 'A tagline',
+    runtime: 125,
+    cast: const [
+      CastMember(id: 'tmdb:1', name: 'Some Actor', character: 'Lead'),
+      CastMember(name: 'Other Actor'),
+    ],
+    directors: const ['Director'],
+    seasons: type == MediaType.series
+        ? const [SeasonSummary(number: 1, name: 'Season 1')]
+        : const [],
+    episodes: type == MediaType.series
+        ? [
+            for (var e = 1; e <= 3; e++)
+              Episode(season: 1, episode: e, title: 'Ep $e'),
+          ]
+        : const [],
+    recommendations: [item(5, type)],
+  );
+
+  @override
+  Future<List<Episode>> season(String id, int season) async => const [];
+
+  @override
+  Future<Person> person(String id) async => Person(
+    id: id,
+    name: 'Some Actor',
+    biography: 'Bio ' * 80,
+    knownFor: 'Acting',
+    credits: [item(3, MediaType.movie)],
+  );
+}
+
+Future<void> pumpApp(WidgetTester tester, Size size) async {
+  tester.view.physicalSize = size;
+  tester.view.devicePixelRatio = 1;
+  addTearDown(tester.view.reset);
+
+  SharedPreferences.setMockInitialValues({'autoplayTrailers': false});
+  final prefs = await SharedPreferences.getInstance();
+  final db = await databaseFactoryMemory.openDatabase('test-${size.width}');
+
+  await tester.pumpWidget(
+    ProviderScope(
+      overrides: [
+        sharedPrefsProvider.overrideWithValue(prefs),
+        databaseProvider.overrideWithValue(db),
+        metadataProvider.overrideWithValue(FakeMetadata()),
+      ],
+      child: const CinevoraApp(googleFonts: false),
+    ),
+  );
+}
+
+/// Lets entrance animations and delayed effects finish.
+Future<void> settle(WidgetTester tester) async {
+  for (var i = 0; i < 30; i++) {
+    await tester.pump(const Duration(milliseconds: 100));
+  }
+}
+
+Future<void> visitEverything(WidgetTester tester) async {
+  appRouter.go('/home');
+  await settle(tester);
+  expect(find.textContaining('TRENDING NOW'), findsOneWidget);
+  expect(find.text('Trending movies'), findsOneWidget);
+
+  for (final path in ['/discover', '/search', '/library', '/settings']) {
+    appRouter.go(path);
+    await settle(tester);
+  }
+  expect(find.text('TorBox API key'), findsOneWidget);
+
+  appRouter.go('/search');
+  await settle(tester);
+  await tester.enterText(find.byType(TextField).first, 'number');
+  await tester.testTextInput.receiveAction(TextInputAction.search);
+  await settle(tester);
+  expect(find.textContaining('number 1'), findsWidgets);
+
+  appRouter.push('/title/series/tt7');
+  await settle(tester);
+  expect(find.text('A tagline'), findsOneWidget);
+  await tester.ensureVisible(find.text('Add to library'));
+  await settle(tester);
+
+  await tester.tap(find.text('Add to library'));
+  await settle(tester);
+  expect(find.text('In library'), findsOneWidget);
+  await tester.scrollUntilVisible(
+    find.text('Some Actor'),
+    300,
+    scrollable: find.byType(Scrollable).first,
+  );
+  await tester.scrollUntilVisible(
+    find.textContaining('S01E02'),
+    300,
+    scrollable: find.byType(Scrollable).first,
+  );
+  expect(find.textContaining('S01E02'), findsOneWidget);
+
+  appRouter.push('/person/tmdb:1');
+  await settle(tester);
+  expect(find.text('Known for'), findsOneWidget);
+
+  appRouter.go('/library');
+  await settle(tester);
+  expect(find.textContaining('Series number 7'), findsWidgets);
+
+  // Unmount so repeating animations stop before the test ends.
+  await tester.pumpWidget(const SizedBox());
+  await settle(tester);
+}
+
+void main() {
+  testWidgets('desktop layout: every page renders', (tester) async {
+    await pumpApp(tester, const Size(1600, 1000));
+    await visitEverything(tester);
+  });
+
+  testWidgets('phone layout: every page renders', (tester) async {
+    await pumpApp(tester, const Size(400, 860));
+    await visitEverything(tester);
+  });
+}

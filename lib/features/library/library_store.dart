@@ -1,0 +1,72 @@
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:path/path.dart' as p;
+import 'package:path_provider/path_provider.dart';
+import 'package:sembast/sembast_io.dart';
+
+import '../../metadata/models.dart';
+
+/// Opens the local sembast database (library, later watch history).
+Future<Database> openAppDatabase() async {
+  final dir = await getApplicationSupportDirectory();
+  return databaseFactoryIo.openDatabase(p.join(dir.path, 'cinevora.db'));
+}
+
+/// Overridden in main() with the opened database.
+final databaseProvider = Provider<Database>(
+  (ref) => throw UnimplementedError('databaseProvider not overridden'),
+);
+
+class LibraryEntry {
+  const LibraryEntry(this.item, this.addedAt);
+  final MediaItem item;
+  final DateTime addedAt;
+}
+
+/// Saved movies and shows, keyed by [MediaItem.key].
+class LibraryStore {
+  LibraryStore(this._db);
+
+  final Database _db;
+  final _store = stringMapStoreFactory.store('library');
+
+  Stream<List<LibraryEntry>> watchAll() => _store
+      .query(finder: Finder(sortOrders: [SortOrder('addedAt', false)]))
+      .onSnapshots(_db)
+      .map(
+        (snaps) => [
+          for (final s in snaps)
+            LibraryEntry(
+              MediaItem.fromJson(
+                (s.value['item'] as Map).cast<String, dynamic>(),
+              ),
+              DateTime.fromMillisecondsSinceEpoch(s.value['addedAt'] as int),
+            ),
+        ],
+      );
+
+  Future<void> add(MediaItem item) => _store.record(item.key).put(_db, {
+    'item': item.toJson(),
+    'addedAt': DateTime.now().millisecondsSinceEpoch,
+  });
+
+  Future<void> remove(MediaItem item) => _store.record(item.key).delete(_db);
+
+  Future<void> toggle(MediaItem item) async {
+    final exists = await _store.record(item.key).exists(_db);
+    exists ? await remove(item) : await add(item);
+  }
+}
+
+final libraryStoreProvider = Provider<LibraryStore>(
+  (ref) => LibraryStore(ref.watch(databaseProvider)),
+);
+
+final libraryProvider = StreamProvider<List<LibraryEntry>>(
+  (ref) => ref.watch(libraryStoreProvider).watchAll(),
+);
+
+/// Set of saved keys, for quick "is in library" checks on cards.
+final libraryKeysProvider = Provider<Set<String>>((ref) {
+  final entries = ref.watch(libraryProvider).value ?? const [];
+  return {for (final e in entries) e.item.key};
+});
