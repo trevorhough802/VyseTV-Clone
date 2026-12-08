@@ -6,6 +6,16 @@ on:
   push:
     branches: [main]
     tags: ["v*"]
+  # PRs that touch packaging build everything but don't publish.
+  pull_request:
+    paths:
+      - ".github/workflows/release.yml"
+      - "android/**"
+      - "ios/**"
+      - "macos/**"
+      - "linux/**"
+      - "windows/**"
+      - "pubspec.*"
   workflow_dispatch:
 
 permissions:
@@ -166,7 +176,7 @@ jobs:
   publish:
     needs: [version, android, windows, linux, macos, ios]
     # Publish whatever built; a failing platform shouldn't block the others.
-    if: ${{ !cancelled() && needs.version.result == 'success' }}
+    if: ${{ !cancelled() && needs.version.result == 'success' && github.event_name != 'pull_request' }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/download-artifact@v4
