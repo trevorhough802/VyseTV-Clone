@@ -67,8 +67,8 @@ Alternatives considered: Electron or Tauri (weak Android story, no first-class n
 | Milestone | Scope | Status |
 | --- | --- | --- |
 | 1 | Scaffold, navigation, theme and effects, TMDB + Cinemeta metadata, home hero with autoplaying trailers, Discover, Search, Details with cast and episodes, person pages, Library, Settings | Done |
-| 2 | Stream sources: TorBox cache search, Stremio addon manager and `stream` resource, VyseTV-style servers, ranked source picker | Next |
-| 3 | Full player: custom controls, subtitles, audio tracks, resume, watch history, continue watching | Planned |
+| 2 | Stream sources: TorBox cache search, Stremio addon manager and `stream` resource, ranked source picker (VyseTV/Nuvio JS plugins to follow) | Done |
+| 3 | Full player: custom controls, subtitles, audio tracks, resume, watch history, continue watching | Done |
 | 4 | Discord Rich Presence on desktop, Android TV focus polish | Planned |
 
 ## Getting started

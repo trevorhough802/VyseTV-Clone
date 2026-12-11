@@ -10,8 +10,13 @@ import '../../sources/torbox.dart';
 import '../../widgets/effects.dart';
 
 /// Opens the source picker: a side panel on wide screens, a tall sheet on
-/// phones. Picking a source resolves it and opens the player.
-Future<void> showSourcePicker(BuildContext context, StreamRequest request) {
+/// phones. Picking a source resolves it and opens the player; with
+/// [replace] (used from inside the player) it replaces the current player.
+Future<void> showSourcePicker(
+  BuildContext context,
+  StreamRequest request, {
+  bool replace = false,
+}) {
   final wide = context.isWide;
   return showGeneralDialog(
     context: context,
@@ -38,7 +43,7 @@ Future<void> showSourcePicker(BuildContext context, StreamRequest request) {
             : MediaQuery.sizeOf(context).height * 0.88,
         child: Padding(
           padding: wide ? const EdgeInsets.all(12) : EdgeInsets.zero,
-          child: _SourcePanel(request: request),
+          child: _SourcePanel(request: request, replace: replace),
         ),
       ),
     ),
@@ -46,8 +51,9 @@ Future<void> showSourcePicker(BuildContext context, StreamRequest request) {
 }
 
 class _SourcePanel extends ConsumerStatefulWidget {
-  const _SourcePanel({required this.request});
+  const _SourcePanel({required this.request, this.replace = false});
   final StreamRequest request;
+  final bool replace;
 
   @override
   ConsumerState<_SourcePanel> createState() => _SourcePanelState();
@@ -67,7 +73,9 @@ class _SourcePanelState extends ConsumerState<_SourcePanel> {
       if (!mounted) return;
       final router = GoRouter.of(context);
       Navigator.of(context).pop();
-      router.push('/play', extra: playable);
+      widget.replace
+          ? router.pushReplacement('/play', extra: playable)
+          : router.push('/play', extra: playable);
     } catch (e) {
       if (!mounted) return;
       setState(() => _resolving = null);

@@ -1,6 +1,7 @@
 import 'package:cinevora/app.dart';
 import 'package:cinevora/core/router.dart';
 import 'package:cinevora/core/settings.dart';
+import 'package:cinevora/features/history/history_store.dart';
 import 'package:cinevora/features/library/library_store.dart';
 import 'package:cinevora/metadata/metadata_provider.dart';
 import 'package:cinevora/metadata/metadata_repository.dart';
@@ -99,6 +100,18 @@ Future<void> pumpApp(WidgetTester tester, Size size) async {
   SharedPreferences.setMockInitialValues({'autoplayTrailers': false});
   final prefs = await SharedPreferences.getInstance();
   final db = await databaseFactoryMemory.openDatabase('test-${size.width}');
+  await tester.runAsync(
+    () => HistoryStore(db).save(
+      WatchProgress(
+        item: FakeMetadata.item(7, MediaType.series),
+        season: 1,
+        episode: 3,
+        position: const Duration(minutes: 12),
+        duration: const Duration(minutes: 44),
+        updatedAt: DateTime(2026, 12, 1),
+      ),
+    ),
+  );
 
   await tester.pumpWidget(
     ProviderScope(
@@ -123,7 +136,16 @@ Future<void> visitEverything(WidgetTester tester) async {
   appRouter.go('/home');
   await settle(tester);
   expect(find.textContaining('TRENDING NOW'), findsOneWidget);
-  expect(find.text('Trending movies'), findsOneWidget);
+  await tester.scrollUntilVisible(
+    find.text('Continue watching'),
+    200,
+    scrollable: find.byType(Scrollable).first,
+  );
+  await tester.scrollUntilVisible(
+    find.text('Trending movies'),
+    200,
+    scrollable: find.byType(Scrollable).first,
+  );
 
   for (final path in ['/discover', '/search', '/library', '/settings']) {
     appRouter.go(path);
@@ -153,9 +175,9 @@ Future<void> visitEverything(WidgetTester tester) async {
   await settle(tester);
   expect(find.text('In library'), findsOneWidget);
 
-  await tester.ensureVisible(find.text('Play S1 E1'));
+  await tester.ensureVisible(find.text('Resume S1 E3'));
   await settle(tester);
-  await tester.tap(find.text('Play S1 E1'));
+  await tester.tap(find.text('Resume S1 E3'));
   await settle(tester);
   expect(find.textContaining('No sources set up yet'), findsOneWidget);
   await tester.tap(find.byIcon(Icons.close_rounded).last);
