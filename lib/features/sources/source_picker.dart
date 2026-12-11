@@ -7,6 +7,7 @@ import '../../core/theme.dart';
 import '../../sources/models.dart';
 import '../../sources/source_aggregator.dart';
 import '../../sources/torbox.dart';
+import '../../widgets/controls.dart';
 import '../../widgets/effects.dart';
 
 /// Opens the source picker: a side panel on wide screens, a tall sheet on
@@ -50,6 +51,42 @@ Future<void> showSourcePicker(
   );
 }
 
+enum SourceSort {
+  best('Best match', Icons.auto_awesome_rounded),
+  quality('Highest quality', Icons.high_quality_rounded),
+  size('Largest file', Icons.storage_rounded),
+  smallest('Smallest file', Icons.compress_rounded),
+  seeders('Most seeders', Icons.groups_rounded),
+  provider('Provider', Icons.extension_rounded);
+
+  const SourceSort(this.label, this.icon);
+  final String label;
+  final IconData icon;
+
+  List<StreamSource> apply(List<StreamSource> list) {
+    final out = [...list];
+    switch (this) {
+      case SourceSort.best:
+        break; // aggregator order
+      case SourceSort.quality:
+        out.sort((a, b) {
+          final q = b.quality.rank.compareTo(a.quality.rank);
+          return q != 0 ? q : (b.sizeBytes ?? 0).compareTo(a.sizeBytes ?? 0);
+        });
+      case SourceSort.size:
+        out.sort((a, b) => (b.sizeBytes ?? 0).compareTo(a.sizeBytes ?? 0));
+      case SourceSort.smallest:
+        out.sort((a, b) =>
+            (a.sizeBytes ?? 1 << 52).compareTo(b.sizeBytes ?? 1 << 52));
+      case SourceSort.seeders:
+        out.sort((a, b) => (b.seeders ?? -1).compareTo(a.seeders ?? -1));
+      case SourceSort.provider:
+        out.sort((a, b) => a.provider.compareTo(b.provider));
+    }
+    return out;
+  }
+}
+
 class _SourcePanel extends ConsumerStatefulWidget {
   const _SourcePanel({required this.request, this.replace = false});
   final StreamRequest request;
@@ -62,6 +99,7 @@ class _SourcePanel extends ConsumerStatefulWidget {
 class _SourcePanelState extends ConsumerState<_SourcePanel> {
   StreamQuality? _quality;
   bool _instantOnly = false;
+  SourceSort _sort = SourceSort.best;
   String? _resolving;
 
   Future<void> _play(StreamSource s) async {
@@ -93,11 +131,11 @@ class _SourcePanelState extends ConsumerState<_SourcePanel> {
   Widget build(BuildContext context) {
     final state = ref.watch(sourcesProvider(widget.request));
     final t = Theme.of(context).textTheme;
-    final visible = state.sources.where((s) {
+    final visible = _sort.apply(state.sources.where((s) {
       if (_quality != null && s.quality != _quality) return false;
       if (_instantOnly && !(s.cached == true || s.url != null)) return false;
       return true;
-    }).toList();
+    }).toList());
     final radius = context.isWide
         ? BorderRadius.circular(24)
         : const BorderRadius.vertical(top: Radius.circular(28));
@@ -131,6 +169,14 @@ class _SourcePanelState extends ConsumerState<_SourcePanel> {
                         ],
                       ),
                     ),
+                    if (state.sources.isNotEmpty)
+                      SortMenu<SourceSort>(
+                        value: _sort,
+                        options: SourceSort.values,
+                        labelOf: (s) => s.label,
+                        iconOf: (s) => s.icon,
+                        onChanged: (s) => setState(() => _sort = s),
+                      ),
                     IconButton(
                       onPressed: () => Navigator.of(context).pop(),
                       icon: const Icon(Icons.close_rounded),
@@ -163,13 +209,14 @@ class _SourcePanelState extends ConsumerState<_SourcePanel> {
                       vertical: 6,
                     ),
                     children: [
-                      FilterChip(
-                        avatar: const Icon(Icons.bolt_rounded, size: 16),
-                        label: const Text('Instant'),
-                        selected: _instantOnly,
-                        showCheckmark: false,
-                        selectedColor: AppColors.violet,
-                        onSelected: (v) => setState(() => _instantOnly = v),
+                      Center(
+                        child: Pill(
+                          label: 'Instant',
+                          icon: Icons.bolt_rounded,
+                          selected: _instantOnly,
+                          onTap: () =>
+                              setState(() => _instantOnly = !_instantOnly),
+                        ),
                       ),
                       const SizedBox(width: 8),
                       for (final q in [
@@ -181,12 +228,12 @@ class _SourcePanelState extends ConsumerState<_SourcePanel> {
                       ])
                         Padding(
                           padding: const EdgeInsets.only(right: 8),
-                          child: ChoiceChip(
-                            label: Text(q?.label ?? 'All'),
-                            selected: _quality == q,
-                            showCheckmark: false,
-                            selectedColor: AppColors.violet,
-                            onSelected: (_) => setState(() => _quality = q),
+                          child: Center(
+                            child: Pill(
+                              label: q?.label ?? 'All',
+                              selected: _quality == q,
+                              onTap: () => setState(() => _quality = q),
+                            ),
                           ),
                         ),
                     ],

@@ -6,9 +6,12 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/settings.dart';
 import '../../core/theme.dart';
+import '../../metadata/metadata_provider.dart';
 import '../../metadata/metadata_repository.dart';
 import '../../metadata/models.dart';
+import '../../widgets/controls.dart';
 import '../../widgets/effects.dart';
+import '../discover/discover_page.dart';
 import '../../widgets/media_cards.dart';
 
 class SearchPage extends ConsumerStatefulWidget {
@@ -24,6 +27,7 @@ class _SearchPageState extends ConsumerState<SearchPage> {
   Timer? _debounce;
   String _query = '';
   MediaType? _typeFilter;
+  SortMode _sort = SortMode.popular;
 
   List<String> get _recent =>
       ref.read(sharedPrefsProvider).getStringList('recentSearches') ?? const [];
@@ -56,7 +60,6 @@ class _SearchPageState extends ConsumerState<SearchPage> {
 
   @override
   Widget build(BuildContext context) {
-    final t = Theme.of(context).textTheme;
     final results = _query.isEmpty ? null : ref.watch(searchProvider(_query));
 
     return CustomScrollView(
@@ -74,10 +77,10 @@ class _SearchPageState extends ConsumerState<SearchPage> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  GradientText(
-                    'Search',
-                    style: t.displaySmall,
-                  ).animate().fadeIn(duration: 500.ms).slideX(begin: -0.1),
+                  const PageHeader(
+                    title: 'Search',
+                    subtitle: 'Find any movie or show, or browse a genre.',
+                  ),
                   const SizedBox(height: 18),
                   ListenableBuilder(
                     listenable: _focus,
@@ -126,21 +129,38 @@ class _SearchPageState extends ConsumerState<SearchPage> {
                     ),
                   ).animate().fadeIn(delay: 100.ms).slideY(begin: 0.2),
                   const SizedBox(height: 12),
-                  Wrap(
-                    spacing: 8,
+                  Row(
                     children: [
-                      for (final (label, type) in [
-                        ('All', null),
-                        ('Movies', MediaType.movie),
-                        ('Series', MediaType.series),
-                      ])
-                        ChoiceChip(
-                          label: Text(label),
-                          selected: _typeFilter == type,
-                          showCheckmark: false,
-                          selectedColor: AppColors.violet,
-                          onSelected: (_) => setState(() => _typeFilter = type),
+                      Expanded(
+                        child: Wrap(
+                          spacing: 8,
+                          runSpacing: 8,
+                          children: [
+                            for (final (label, type, icon) in [
+                              ('All', null, Icons.apps_rounded),
+                              ('Movies', MediaType.movie, Icons.movie_rounded),
+                              ('Series', MediaType.series, Icons.tv_rounded),
+                            ])
+                              Pill(
+                                label: label,
+                                icon: icon,
+                                selected: _typeFilter == type,
+                                onTap: () => setState(() => _typeFilter = type),
+                              ),
+                          ],
                         ),
+                      ),
+                      if (_query.isNotEmpty)
+                        SortMenu<SortMode>(
+                          value: _sort,
+                          options: SortMode.values,
+                          labelOf: (s) =>
+                              s == SortMode.popular ? 'Best match' : s.label,
+                          iconOf: (s) => s == SortMode.popular
+                              ? Icons.auto_awesome_rounded
+                              : s.icon,
+                          onChanged: (s) => setState(() => _sort = s),
+                        ).animate().fadeIn().scale(),
                     ],
                   ),
                 ],
@@ -151,6 +171,7 @@ class _SearchPageState extends ConsumerState<SearchPage> {
         if (results == null)
           _Recent(
             recent: _recent,
+            type: _typeFilter ?? MediaType.movie,
             onTap: (q) {
               _controller.text = q;
               _submit(q);
@@ -159,9 +180,11 @@ class _SearchPageState extends ConsumerState<SearchPage> {
         else
           ...results.when(
             data: (items) {
-              final filtered = _typeFilter == null
-                  ? items
-                  : items.where((e) => e.type == _typeFilter).toList();
+              final filtered = _sort.apply(
+                _typeFilter == null
+                    ? items
+                    : items.where((e) => e.type == _typeFilter).toList(),
+              );
               if (filtered.isEmpty) {
                 return [
                   const SliverFillRemaining(
@@ -199,28 +222,31 @@ class _SearchPageState extends ConsumerState<SearchPage> {
   }
 }
 
-class _Recent extends StatelessWidget {
-  const _Recent({required this.recent, required this.onTap});
+class _Recent extends ConsumerWidget {
+  const _Recent({required this.recent, required this.type, required this.onTap});
   final List<String> recent;
+  final MediaType type;
   final ValueChanged<String> onTap;
 
   @override
-  Widget build(BuildContext context) {
-    if (recent.isEmpty) {
-      return const SliverFillRemaining(
-        hasScrollBody: false,
-        child: _Empty(
-          icon: Icons.travel_explore_rounded,
-          text: 'Find any movie or show.\nSources come from TorBox and your addons.',
-        ),
-      );
-    }
+  Widget build(BuildContext context, WidgetRef ref) {
+    final genres = ref.watch(genresProvider(type)).value ?? const <Genre>[];
     return SliverPadding(
       padding: EdgeInsets.symmetric(horizontal: context.gutter, vertical: 16),
       sliver: SliverToBoxAdapter(
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
+            if (recent.isEmpty && genres.isEmpty)
+              const Padding(
+                padding: EdgeInsets.only(top: 80),
+                child: _Empty(
+                  icon: Icons.travel_explore_rounded,
+                  text: 'Find any movie or show.\n'
+                      'Sources come from your addons and plugins.',
+                ),
+              ),
+            if (recent.isNotEmpty) ...[
             const Text(
               'Recent',
               style: TextStyle(
@@ -241,6 +267,34 @@ class _Recent extends StatelessWidget {
                   ).animate().fadeIn(delay: (40 * i).ms).scale(),
               ],
             ),
+            const SizedBox(height: 28),
+            ],
+            if (genres.isNotEmpty) ...[
+              Text(
+                'Browse ${type == MediaType.movie ? 'movie' : 'series'} genres',
+                style: const TextStyle(
+                  color: AppColors.textDim,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+              const SizedBox(height: 12),
+              GridView.builder(
+                shrinkWrap: true,
+                physics: const NeverScrollableScrollPhysics(),
+                gridDelegate: SliverGridDelegateWithMaxCrossAxisExtent(
+                  maxCrossAxisExtent: context.isCompact ? 180 : 240,
+                  mainAxisExtent: context.isCompact ? 64 : 84,
+                  mainAxisSpacing: 12,
+                  crossAxisSpacing: 12,
+                ),
+                itemCount: genres.length,
+                itemBuilder: (_, i) => GenreTile(
+                  name: genres[i].name,
+                  index: i,
+                  onTap: () => context.openGenre(type, genres[i].name),
+                ).animate().fadeIn(delay: (25 * i).ms).slideY(begin: 0.3),
+              ),
+            ],
           ],
         ),
       ),
@@ -279,4 +333,99 @@ class _Empty extends StatelessWidget {
       ],
     ).animate().fadeIn(duration: 500.ms),
   );
+}
+
+
+/// Colourful, hover-lifting tile for a genre.
+class GenreTile extends StatefulWidget {
+  const GenreTile({
+    super.key,
+    required this.name,
+    required this.index,
+    required this.onTap,
+  });
+  final String name;
+  final int index;
+  final VoidCallback onTap;
+
+  @override
+  State<GenreTile> createState() => _GenreTileState();
+}
+
+class _GenreTileState extends State<GenreTile> {
+  bool _hot = false;
+
+  static const _palette = [
+    [Color(0xFF7C5CFF), Color(0xFF22D3EE)],
+    [Color(0xFFFF4D8D), Color(0xFF7C5CFF)],
+    [Color(0xFFFFB547), Color(0xFFFF4D8D)],
+    [Color(0xFF22D3EE), Color(0xFF34D399)],
+    [Color(0xFF6366F1), Color(0xFFEC4899)],
+    [Color(0xFF0EA5E9), Color(0xFF6366F1)],
+  ];
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = _palette[widget.index % _palette.length];
+    return MouseRegion(
+      cursor: SystemMouseCursors.click,
+      onEnter: (_) => setState(() => _hot = true),
+      onExit: (_) => setState(() => _hot = false),
+      child: GestureDetector(
+        onTap: widget.onTap,
+        child: AnimatedScale(
+          scale: _hot ? 1.04 : 1,
+          duration: const Duration(milliseconds: 200),
+          curve: Curves.easeOutBack,
+          child: AnimatedContainer(
+            duration: const Duration(milliseconds: 250),
+            clipBehavior: Clip.antiAlias,
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(16),
+              gradient: LinearGradient(
+                begin: Alignment.topLeft,
+                end: Alignment.bottomRight,
+                colors: [
+                  colors[0].withValues(alpha: _hot ? 0.95 : 0.6),
+                  colors[1].withValues(alpha: _hot ? 0.8 : 0.35),
+                ],
+              ),
+              boxShadow: [
+                if (_hot)
+                  BoxShadow(
+                    color: colors[0].withValues(alpha: 0.5),
+                    blurRadius: 22,
+                  ),
+              ],
+            ),
+            padding: const EdgeInsets.symmetric(horizontal: 16),
+            child: Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    widget.name,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                      fontWeight: FontWeight.w800,
+                      fontSize: 16,
+                    ),
+                  ),
+                ),
+                AnimatedSlide(
+                  offset: _hot ? Offset.zero : const Offset(-0.4, 0),
+                  duration: const Duration(milliseconds: 200),
+                  child: AnimatedOpacity(
+                    opacity: _hot ? 1 : 0.5,
+                    duration: const Duration(milliseconds: 200),
+                    child: const Icon(Icons.arrow_forward_rounded, size: 20),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
 }
