@@ -69,7 +69,8 @@ Alternatives considered: Electron or Tauri (weak Android story, no first-class n
 | 1 | Scaffold, navigation, theme and effects, TMDB + Cinemeta metadata, home hero with autoplaying trailers, Discover, Search, Details with cast and episodes, person pages, Library, Settings | Done |
 | 2 | Stream sources: TorBox cache search, Stremio addon manager and `stream` resource, ranked source picker (VyseTV/Nuvio JS plugins to follow) | Done |
 | 3 | Full player: custom controls, subtitles, audio tracks, resume, watch history, continue watching | Done |
-| 4 | Discord Rich Presence on desktop, Android TV focus polish | Planned |
+| 4 | Discord Rich Presence on desktop | Done |
+| 5 | VyseTV/Nuvio-style JavaScript plugin repositories, Android TV polish | Next |
 
 ## Getting started
 
@@ -109,6 +110,13 @@ base64 -w0 cinevora.jks   # macOS: base64 -i cinevora.jks
 | `ANDROID_KEY_PASSWORD` | the key password |
 
 Keep `cinevora.jks` somewhere safe and out of the repo.
+
+## Discord Rich Presence
+
+On Windows, macOS and Linux, Cinevora shows what you're watching in your Discord status: title, season and episode, poster, and a live progress bar. It needs a Discord application ID (the app's name is what Discord shows, e.g. "Watching Cinevora"):
+
+1. Create an application named **Cinevora** at https://discord.com/developers/applications and copy its **Application ID**.
+2. Either paste it in **Settings > Discord**, or set it once for all release builds as a repository variable named `DISCORD_CLIENT_ID` (**Settings > Secrets and variables > Actions > Variables**).
 
 ## Project layout
 

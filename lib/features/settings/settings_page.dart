@@ -62,6 +62,31 @@ class SettingsPage extends ConsumerWidget {
           ),
         ],
       ),
+      _Section(
+        title: 'Discord',
+        icon: Icons.discord,
+        children: [
+          SwitchListTile(
+            contentPadding: EdgeInsets.zero,
+            title: const Text('Show what I\'m watching on Discord'),
+            subtitle: const Text(
+              'Title, season and episode, poster and time left. '
+              'Windows, macOS and Linux with the Discord app running.',
+            ),
+            value: s.discordEnabled,
+            onChanged: n.setDiscordEnabled,
+          ),
+          const SizedBox(height: 8),
+          _KeyField(
+            label: 'Discord application ID',
+            hint: 'Create an app named Cinevora at discord.com/developers',
+            value: s.discordClientId,
+            onSave: n.setDiscordClientId,
+            helpUrl: 'https://discord.com/developers/applications',
+            obscure: false,
+          ),
+        ],
+      ),
       const _Section(
         title: 'Stremio addons',
         icon: Icons.extension_rounded,
@@ -172,6 +197,7 @@ class _KeyField extends StatefulWidget {
     required this.onSave,
     this.validate,
     this.helpUrl,
+    this.obscure = true,
   });
 
   final String label;
@@ -180,6 +206,7 @@ class _KeyField extends StatefulWidget {
   final ValueChanged<String> onSave;
   final Future<bool> Function(String)? validate;
   final String? helpUrl;
+  final bool obscure;
 
   @override
   State<_KeyField> createState() => _KeyFieldState();
@@ -187,7 +214,7 @@ class _KeyField extends StatefulWidget {
 
 class _KeyFieldState extends State<_KeyField> {
   late final _c = TextEditingController(text: widget.value);
-  bool _obscure = true;
+  late bool _obscure = widget.obscure;
   bool _busy = false;
   bool? _ok;
 

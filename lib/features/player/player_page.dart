@@ -10,6 +10,7 @@ import 'package:media_kit/media_kit.dart';
 import 'package:media_kit_video/media_kit_video.dart';
 
 import '../../core/theme.dart';
+import '../../platform/discord_presence.dart';
 import '../../sources/models.dart';
 import '../../sources/stremio_addons.dart';
 import '../../widgets/effects.dart';
@@ -89,13 +90,20 @@ class _PlayerPageState extends ConsumerState<PlayerPage> {
       ..add(
         _player.stream.playing.listen((_) {
           if (mounted) setState(() {});
+          _presence(force: true);
+        }),
+      )
+      ..add(
+        _player.stream.buffering.listen((b) {
+          // Re-sync the Discord progress bar after seeks finish buffering.
+          if (!b) _presence(force: true);
         }),
       );
     _player.open(Media(widget.stream.url, httpHeaders: widget.stream.headers));
-    _saveTimer = Timer.periodic(
-      const Duration(seconds: 5),
-      (_) => _saveProgress(),
-    );
+    _saveTimer = Timer.periodic(const Duration(seconds: 5), (_) {
+      _saveProgress();
+      _presence();
+    });
     _poke();
     _loadExternalSubtitles();
   }
@@ -144,6 +152,20 @@ class _PlayerPageState extends ConsumerState<PlayerPage> {
             duration: s.duration,
             updatedAt: DateTime.now(),
           ),
+        );
+  }
+
+  void _presence({bool force = false}) {
+    final s = _player.state;
+    if (s.duration <= Duration.zero) return;
+    ref
+        .read(discordPresenceProvider)
+        .update(
+          request: _request,
+          position: s.position,
+          duration: s.duration,
+          playing: s.playing,
+          force: force,
         );
   }
 
@@ -249,6 +271,7 @@ class _PlayerPageState extends ConsumerState<PlayerPage> {
   @override
   void dispose() {
     _saveProgress();
+    ref.read(discordPresenceProvider).clear();
     if (_fullscreen) defaultExitNativeFullscreen();
     SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
     for (final s in _subs) {
