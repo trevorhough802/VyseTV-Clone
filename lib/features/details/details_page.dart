@@ -9,6 +9,7 @@ import '../../metadata/models.dart';
 import '../../widgets/effects.dart';
 import '../../widgets/media_cards.dart';
 import '../../sources/models.dart';
+import '../history/history_store.dart';
 import '../library/library_store.dart';
 import '../sources/source_picker.dart';
 import 'trailer_dialog.dart';
@@ -169,6 +170,10 @@ class _Header extends ConsumerWidget {
     final wide = context.isWide;
     final saved = ref.watch(libraryKeysProvider).contains(item.key);
     final d = details;
+    final resume = ref
+        .watch(continueWatchingProvider)
+        .where((p) => p.item.key == item.key)
+        .firstOrNull;
     final runtime = d?.runtime;
     final meta = [
       item.type.label,
@@ -278,7 +283,11 @@ class _Header extends ConsumerWidget {
             runSpacing: 12,
             children: [
               GlowButton(
-                label: item.type == MediaType.series
+                label: resume != null
+                    ? (resume.season != null
+                          ? 'Resume S${resume.season} E${resume.episode}'
+                          : 'Resume')
+                    : item.type == MediaType.series
                     ? 'Play S1 E1'
                     : 'Find streams',
                 icon: Icons.play_arrow_rounded,
@@ -286,7 +295,14 @@ class _Header extends ConsumerWidget {
                     ? null
                     : () => showSourcePicker(
                         context,
-                        item.type == MediaType.series
+                        resume != null
+                            ? StreamRequest(
+                                item: d.item,
+                                season: resume.season,
+                                episode: resume.episode,
+                                episodeTitle: resume.episodeTitle,
+                              )
+                            : item.type == MediaType.series
                             ? StreamRequest(
                                 item: d.item,
                                 season: d.seasons.isEmpty
@@ -536,22 +552,25 @@ class _EpisodesState extends ConsumerState<_Episodes> {
   }
 }
 
-class _EpisodeTile extends StatefulWidget {
+class _EpisodeTile extends ConsumerStatefulWidget {
   const _EpisodeTile({required this.episode, required this.show});
   final Episode episode;
   final MediaItem show;
 
   @override
-  State<_EpisodeTile> createState() => _EpisodeTileState();
+  ConsumerState<_EpisodeTile> createState() => _EpisodeTileState();
 }
 
-class _EpisodeTileState extends State<_EpisodeTile> {
+class _EpisodeTileState extends ConsumerState<_EpisodeTile> {
   bool _hot = false;
 
   @override
   Widget build(BuildContext context) {
     final e = widget.episode;
     final aired = e.airDate == null || e.airDate!.isBefore(DateTime.now());
+    final progress = ref.watch(
+      progressMapProvider,
+    )[WatchProgress.keyFor(widget.show, e.season, e.episode)];
     return Padding(
       padding: EdgeInsets.fromLTRB(context.gutter, 0, context.gutter, 12),
       child: AnimatedContainer(
@@ -593,6 +612,34 @@ class _EpisodeTileState extends State<_EpisodeTile> {
                         fit: StackFit.expand,
                         children: [
                           NetImage(e.stillUrl),
+                          if (progress != null && !progress.watched)
+                            Align(
+                              alignment: Alignment.bottomCenter,
+                              child: LinearProgressIndicator(
+                                value: progress.fraction,
+                                minHeight: 3,
+                                backgroundColor: Colors.black45,
+                                valueColor: const AlwaysStoppedAnimation(
+                                  AppColors.cyan,
+                                ),
+                              ),
+                            ),
+                          if (progress != null && progress.watched)
+                            Positioned(
+                              top: 6,
+                              right: 6,
+                              child: Container(
+                                padding: const EdgeInsets.all(3),
+                                decoration: const BoxDecoration(
+                                  gradient: AppColors.accent,
+                                  shape: BoxShape.circle,
+                                ),
+                                child: const Icon(
+                                  Icons.check_rounded,
+                                  size: 14,
+                                ),
+                              ),
+                            ),
                           AnimatedOpacity(
                             opacity: _hot ? 1 : 0,
                             duration: const Duration(milliseconds: 200),

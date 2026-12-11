@@ -10,6 +10,7 @@ import '../../metadata/metadata_repository.dart';
 import '../../metadata/models.dart';
 import '../../widgets/effects.dart';
 import '../../widgets/media_cards.dart';
+import '../history/continue_watching_row.dart';
 import '../library/library_store.dart';
 import 'hero_carousel.dart';
 
@@ -92,6 +93,7 @@ class _HomePageState extends ConsumerState<HomePage> {
             ),
           ),
           if (!hasTmdb) SliverToBoxAdapter(child: const _TmdbBanner()),
+          const SliverToBoxAdapter(child: ContinueWatchingRow()),
           if (library.isNotEmpty)
             SliverToBoxAdapter(
               child: MediaRow(

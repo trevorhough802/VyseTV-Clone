@@ -33,6 +33,7 @@ class AddonManifest {
   final bool enabled;
 
   bool get hasStreams => resources.contains('stream');
+  bool get hasSubtitles => resources.contains('subtitles');
 
   bool servesStreams(String type, String id) {
     if (!hasStreams) return false;
@@ -148,6 +149,26 @@ class StremioClient {
     return AddonManifest.parse(base, data);
   }
 
+  /// External subtitles from an addon's `subtitles` resource.
+  Future<List<ExternalSubtitle>> subtitles(
+    AddonManifest addon,
+    String type,
+    String id,
+  ) async {
+    final res = await _dio.get<Map<String, dynamic>>(
+      '${addon.transportUrl}/subtitles/$type/${Uri.encodeComponent(id)}.json',
+    );
+    return [
+      for (final s in (res.data?['subtitles'] as List? ?? const []))
+        if ((s as Map)['url'] is String)
+          ExternalSubtitle(
+            url: s['url'] as String,
+            language: (s['lang'] ?? s['language'] ?? 'und') as String,
+            provider: addon.name,
+          ),
+    ];
+  }
+
   Future<List<StreamSource>> streams(
     AddonManifest addon,
     String type,
@@ -222,6 +243,17 @@ class StremioClient {
     if (RegExp(r'\[(TB|RD|AD|PM|DL) download\]|⏳').hasMatch(t)) return false;
     return null;
   }
+}
+
+class ExternalSubtitle {
+  const ExternalSubtitle({
+    required this.url,
+    required this.language,
+    required this.provider,
+  });
+  final String url;
+  final String language;
+  final String provider;
 }
 
 final stremioClientProvider = Provider<StremioClient>((ref) => StremioClient());
