@@ -112,5 +112,16 @@ final appRouter = GoRouter(
       pageBuilder: (_, s) =>
           _zoomPage(s, PersonPage(id: s.pathParameters['id']!)),
     ),
+    GoRoute(
+      path: '/genre/:type/:name',
+      parentNavigatorKey: rootNavigatorKey,
+      pageBuilder: (_, s) => _zoomPage(
+        s,
+        GenrePage(
+          type: MediaType.parse(s.pathParameters['type']!),
+          name: s.pathParameters['name']!,
+        ),
+      ),
+    ),
   ],
 );

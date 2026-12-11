@@ -61,7 +61,6 @@ class SourcesNotifier extends Notifier<SourcesState> {
     final stremio = ref.read(stremioClientProvider);
 
     final jobs = <String, Future<List<StreamSource>> Function()>{
-      if (torbox != null) 'TorBox': () => torbox.search(request),
       for (final a in addons)
         a.name: () => stremio.streams(a, request.item.type.stremio, id),
     };
@@ -94,7 +93,7 @@ class SourcesNotifier extends Notifier<SourcesState> {
             }
           }
           _status[e.key] = ProviderStatus(ProviderState.done, count: added);
-          if (torbox != null && e.key != 'TorBox') {
+          if (torbox != null) {
             await _annotateCache(torbox, results);
           }
         } catch (err) {

@@ -16,8 +16,9 @@ class TorboxNotReady extends TorboxException {
   const TorboxNotReady(super.message);
 }
 
-/// TorBox: cached-torrent search, cache checks, and turning a hash into a
-/// direct HTTPS stream link.
+/// TorBox: cache checks for torrent results from addons, and turning a
+/// hash into a direct HTTPS stream link. (TorBox retired its public search
+/// API in late 2026, so results come from addons and plugins instead.)
 class TorboxClient {
   TorboxClient(this.apiKey, {Dio? dio}) : _dio = dio ?? Dio() {
     _dio.options = _dio.options.copyWith(
@@ -33,7 +34,6 @@ class TorboxClient {
   final Dio _dio;
 
   static const api = 'https://api.torbox.app/v1/api';
-  static const searchApi = 'https://search-api.torbox.app';
 
   static const _videoExt = [
     '.mkv',
@@ -67,39 +67,6 @@ class TorboxClient {
     } catch (_) {
       return false;
     }
-  }
-
-  /// Torrents TorBox's search index knows for this title, with cache state.
-  Future<List<StreamSource>> search(StreamRequest r) async {
-    final imdb = r.item.imdbId;
-    if (imdb == null) return const [];
-    final res = await _dio.get<dynamic>(
-      '$searchApi/torrents/imdb:$imdb',
-      queryParameters: {
-        'check_cache': true,
-        'metadata': false,
-        if (r.isEpisode) 'season': r.season,
-        if (r.isEpisode) 'episode': r.episode,
-      },
-    );
-    final data = _ok(res)['data'] as Map?;
-    return [
-      for (final t in (data?['torrents'] as List? ?? const []))
-        if ((t as Map)['hash'] != null)
-          StreamSource(
-            provider: 'TorBox',
-            title: (t['raw_title'] ?? t['title'] ?? 'Torrent') as String,
-            description: [
-              (t['title_parsed_data'] as Map?)?['codec'],
-              (t['title_parsed_data'] as Map?)?['audio'],
-              t['tracker'],
-            ].whereType<String>().join(' · '),
-            infoHash: (t['hash'] as String).toLowerCase(),
-            sizeBytes: (t['size'] as num?)?.toInt(),
-            seeders: (t['last_known_seeders'] as num?)?.toInt(),
-            cached: t['cached'] as bool?,
-          ),
-    ];
   }
 
   /// Which of [hashes] are cached on TorBox (instant).

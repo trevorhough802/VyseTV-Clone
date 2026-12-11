@@ -56,8 +56,9 @@ class SettingsPage extends ConsumerWidget {
           ),
           const SizedBox(height: 8),
           const Text(
-            'With TorBox, Cinevora searches its torrent index, marks cached '
-            'results as instant, and streams torrent results from addons.',
+            'TorBox turns torrent results from your addons and plugins into '
+            'instant streams, and marks which ones are cached. It needs at '
+            'least one addon or plugin that returns torrents.',
             style: TextStyle(color: AppColors.textDim, fontSize: 13),
           ),
         ],
