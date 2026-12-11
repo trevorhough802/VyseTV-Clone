@@ -6,10 +6,12 @@ import '../features/discover/discover_page.dart';
 import '../features/home/home_page.dart';
 import '../features/library/library_page.dart';
 import '../features/person/person_page.dart';
+import '../features/player/player_page.dart';
 import '../features/search/search_page.dart';
 import '../features/settings/settings_page.dart';
 import '../features/shell/app_shell.dart';
 import '../metadata/models.dart';
+import '../sources/models.dart';
 
 final rootNavigatorKey = GlobalKey<NavigatorState>();
 
@@ -96,6 +98,13 @@ final appRouter = GoRouter(
           preview: s.extra is MediaItem ? s.extra as MediaItem : null,
         ),
       ),
+    ),
+    GoRoute(
+      path: '/play',
+      parentNavigatorKey: rootNavigatorKey,
+      redirect: (_, s) => s.extra is PlayableStream ? null : '/home',
+      pageBuilder: (_, s) =>
+          _zoomPage(s, PlayerPage(stream: s.extra! as PlayableStream)),
     ),
     GoRoute(
       path: '/person/:id',

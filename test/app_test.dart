@@ -130,6 +130,11 @@ Future<void> visitEverything(WidgetTester tester) async {
     await settle(tester);
   }
   expect(find.text('TorBox API key'), findsOneWidget);
+  await tester.scrollUntilVisible(
+    find.text('Addon manifest URL'),
+    300,
+    scrollable: find.byType(Scrollable).first,
+  );
 
   appRouter.go('/search');
   await settle(tester);
@@ -147,6 +152,14 @@ Future<void> visitEverything(WidgetTester tester) async {
   await tester.tap(find.text('Add to library'));
   await settle(tester);
   expect(find.text('In library'), findsOneWidget);
+
+  await tester.ensureVisible(find.text('Play S1 E1'));
+  await settle(tester);
+  await tester.tap(find.text('Play S1 E1'));
+  await settle(tester);
+  expect(find.textContaining('No sources set up yet'), findsOneWidget);
+  await tester.tap(find.byIcon(Icons.close_rounded).last);
+  await settle(tester);
   await tester.scrollUntilVisible(
     find.text('Some Actor'),
     300,

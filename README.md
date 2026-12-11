@@ -90,7 +90,7 @@ flutter run --dart-define=TMDB_KEY=your_key
 
 ## Downloads
 
-Every push to `main` publishes a new [GitHub Release](../../releases/latest) with builds for Windows (zip), Android (APK, phone and TV), macOS (unsigned zip), Linux (tar.gz) and iOS (unsigned IPA for sideloading). Pull requests are checked by the **Build** workflow.
+Every push to `main` publishes a new [GitHub Release](../../releases/latest) with builds for Windows (`Cinevora-Setup.exe` installer or portable zip), Android (APK, phone and TV), macOS (unsigned zip), Linux (tar.gz) and iOS (unsigned IPA for sideloading). Pull requests are checked by the **Build** workflow.
 
 ### Stable Android signing (one-time setup)
 

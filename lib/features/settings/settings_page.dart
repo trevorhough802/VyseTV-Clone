@@ -6,7 +6,9 @@ import 'package:url_launcher/url_launcher.dart';
 import '../../core/settings.dart';
 import '../../core/theme.dart';
 import '../../metadata/tmdb_client.dart';
+import '../../sources/torbox.dart';
 import '../../widgets/effects.dart';
+import 'addons_section.dart';
 
 class SettingsPage extends ConsumerWidget {
   const SettingsPage({super.key});
@@ -49,15 +51,21 @@ class SettingsPage extends ConsumerWidget {
             hint: 'From torbox.app → Settings → API',
             value: s.torboxKey,
             onSave: n.setTorboxKey,
+            validate: (v) => TorboxClient(v).validate(),
             helpUrl: 'https://torbox.app/settings',
           ),
           const SizedBox(height: 8),
           const Text(
-            'TorBox cache search, Stremio addons and VyseTV servers are '
-            'coming in the next update.',
+            'With TorBox, Cinevora searches its torrent index, marks cached '
+            'results as instant, and streams torrent results from addons.',
             style: TextStyle(color: AppColors.textDim, fontSize: 13),
           ),
         ],
+      ),
+      const _Section(
+        title: 'Stremio addons',
+        icon: Icons.extension_rounded,
+        children: [AddonsSection()],
       ),
       _Section(
         title: 'Playback and effects',

@@ -1,0 +1,488 @@
+import 'package:flutter_animate/flutter_animate.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
+import 'package:material_ui/material_ui.dart';
+
+import '../../core/theme.dart';
+import '../../sources/models.dart';
+import '../../sources/source_aggregator.dart';
+import '../../sources/torbox.dart';
+import '../../widgets/effects.dart';
+
+/// Opens the source picker: a side panel on wide screens, a tall sheet on
+/// phones. Picking a source resolves it and opens the player.
+Future<void> showSourcePicker(BuildContext context, StreamRequest request) {
+  final wide = context.isWide;
+  return showGeneralDialog(
+    context: context,
+    barrierDismissible: true,
+    barrierLabel: 'Close sources',
+    barrierColor: Colors.black54,
+    transitionDuration: const Duration(milliseconds: 380),
+    transitionBuilder: (_, a, _, child) {
+      final curved = CurvedAnimation(parent: a, curve: Curves.easeOutCubic);
+      return SlideTransition(
+        position: Tween(
+          begin: wide ? const Offset(1, 0) : const Offset(0, 1),
+          end: Offset.zero,
+        ).animate(curved),
+        child: child,
+      );
+    },
+    pageBuilder: (_, _, _) => Align(
+      alignment: wide ? Alignment.centerRight : Alignment.bottomCenter,
+      child: SizedBox(
+        width: wide ? 560 : double.infinity,
+        height: wide
+            ? double.infinity
+            : MediaQuery.sizeOf(context).height * 0.88,
+        child: Padding(
+          padding: wide ? const EdgeInsets.all(12) : EdgeInsets.zero,
+          child: _SourcePanel(request: request),
+        ),
+      ),
+    ),
+  );
+}
+
+class _SourcePanel extends ConsumerStatefulWidget {
+  const _SourcePanel({required this.request});
+  final StreamRequest request;
+
+  @override
+  ConsumerState<_SourcePanel> createState() => _SourcePanelState();
+}
+
+class _SourcePanelState extends ConsumerState<_SourcePanel> {
+  StreamQuality? _quality;
+  bool _instantOnly = false;
+  String? _resolving;
+
+  Future<void> _play(StreamSource s) async {
+    setState(() => _resolving = s.dedupeKey);
+    try {
+      final playable = await ref
+          .read(streamResolverProvider)
+          .resolve(s, widget.request);
+      if (!mounted) return;
+      final router = GoRouter.of(context);
+      Navigator.of(context).pop();
+      router.push('/play', extra: playable);
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _resolving = null);
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            e is TorboxException ? e.message : 'Could not open: $e',
+          ),
+        ),
+      );
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final state = ref.watch(sourcesProvider(widget.request));
+    final t = Theme.of(context).textTheme;
+    final visible = state.sources.where((s) {
+      if (_quality != null && s.quality != _quality) return false;
+      if (_instantOnly && !(s.cached == true || s.url != null)) return false;
+      return true;
+    }).toList();
+    final radius = context.isWide
+        ? BorderRadius.circular(24)
+        : const BorderRadius.vertical(top: Radius.circular(28));
+
+    return ClipRRect(
+      borderRadius: radius,
+      child: Glass(
+        radius: 0,
+        opacity: 0.1,
+        blur: 30,
+        child: ColoredBox(
+          color: AppColors.background.withValues(alpha: 0.75),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Padding(
+                padding: const EdgeInsets.fromLTRB(20, 18, 8, 4),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          GradientText('Sources', style: t.headlineSmall),
+                          Text(
+                            widget.request.label,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(color: AppColors.textDim),
+                          ),
+                        ],
+                      ),
+                    ),
+                    IconButton(
+                      onPressed: () => Navigator.of(context).pop(),
+                      icon: const Icon(Icons.close_rounded),
+                    ),
+                  ],
+                ),
+              ),
+              if (state.providers.isNotEmpty)
+                SizedBox(
+                  height: 40,
+                  child: ListView(
+                    scrollDirection: Axis.horizontal,
+                    padding: const EdgeInsets.symmetric(horizontal: 16),
+                    children: [
+                      for (final e in state.providers.entries)
+                        Padding(
+                          padding: const EdgeInsets.only(right: 8),
+                          child: _ProviderChip(name: e.key, status: e.value),
+                        ),
+                    ],
+                  ),
+                ),
+              if (state.sources.isNotEmpty)
+                SizedBox(
+                  height: 48,
+                  child: ListView(
+                    scrollDirection: Axis.horizontal,
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 16,
+                      vertical: 6,
+                    ),
+                    children: [
+                      FilterChip(
+                        avatar: const Icon(Icons.bolt_rounded, size: 16),
+                        label: const Text('Instant'),
+                        selected: _instantOnly,
+                        showCheckmark: false,
+                        selectedColor: AppColors.violet,
+                        onSelected: (v) => setState(() => _instantOnly = v),
+                      ),
+                      const SizedBox(width: 8),
+                      for (final q in [
+                        null,
+                        StreamQuality.uhd,
+                        StreamQuality.fhd,
+                        StreamQuality.hd,
+                        StreamQuality.sd,
+                      ])
+                        Padding(
+                          padding: const EdgeInsets.only(right: 8),
+                          child: ChoiceChip(
+                            label: Text(q?.label ?? 'All'),
+                            selected: _quality == q,
+                            showCheckmark: false,
+                            selectedColor: AppColors.violet,
+                            onSelected: (_) => setState(() => _quality = q),
+                          ),
+                        ),
+                    ],
+                  ),
+                ),
+              if (state.loading)
+                const LinearProgressIndicator(minHeight: 2)
+              else
+                const SizedBox(height: 2),
+              Expanded(child: _body(state, visible)),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _body(SourcesState state, List<StreamSource> visible) {
+    if (state.missingImdb) {
+      return const _Message(
+        icon: Icons.link_off_rounded,
+        text: 'This title has no IMDb id, so sources can\'t look it up.',
+      );
+    }
+    if (state.noProviders) {
+      return _Message(
+        icon: Icons.extension_rounded,
+        text:
+            'No sources set up yet.\nAdd your TorBox key or install a '
+            'Stremio addon in Settings.',
+        action: TextButton(
+          onPressed: () {
+            final router = GoRouter.of(context);
+            Navigator.of(context).pop();
+            router.go('/settings');
+          },
+          child: const Text('Open Settings'),
+        ),
+      );
+    }
+    if (visible.isEmpty) {
+      return state.loading
+          ? ListView(
+              padding: const EdgeInsets.all(16),
+              children: [
+                for (var i = 0; i < 6; i++)
+                  const Padding(
+                    padding: EdgeInsets.only(bottom: 10),
+                    child: Skeleton(height: 82),
+                  ),
+              ],
+            )
+          : const _Message(
+              icon: Icons.search_off_rounded,
+              text: 'No matching sources found.',
+            );
+    }
+    return ListView.builder(
+      padding: const EdgeInsets.fromLTRB(16, 12, 16, 32),
+      itemCount: visible.length,
+      itemBuilder: (_, i) {
+        final s = visible[i];
+        return _SourceTile(
+              key: ValueKey(s.dedupeKey),
+              source: s,
+              busy: _resolving == s.dedupeKey,
+              disabled: _resolving != null,
+              onTap: () => _play(s),
+            )
+            .animate()
+            .fadeIn(delay: (25 * i.clamp(0, 12)).ms, duration: 300.ms)
+            .slideX(begin: 0.06);
+      },
+    );
+  }
+}
+
+class _ProviderChip extends StatelessWidget {
+  const _ProviderChip({required this.name, required this.status});
+  final String name;
+  final ProviderStatus status;
+
+  @override
+  Widget build(BuildContext context) {
+    final icon = switch (status.state) {
+      ProviderState.loading => const SizedBox(
+        width: 14,
+        height: 14,
+        child: CircularProgressIndicator(strokeWidth: 2),
+      ),
+      ProviderState.done => const Icon(
+        Icons.check_circle_rounded,
+        size: 16,
+        color: Colors.greenAccent,
+      ),
+      ProviderState.failed => const Icon(
+        Icons.error_rounded,
+        size: 16,
+        color: AppColors.pink,
+      ),
+    };
+    return Tooltip(
+      message: status.error ?? '',
+      child: Chip(
+        avatar: icon,
+        visualDensity: VisualDensity.compact,
+        label: Text(
+          status.state == ProviderState.done ? '$name · ${status.count}' : name,
+          style: const TextStyle(fontSize: 12),
+        ),
+      ),
+    );
+  }
+}
+
+class _SourceTile extends StatefulWidget {
+  const _SourceTile({
+    super.key,
+    required this.source,
+    required this.busy,
+    required this.disabled,
+    required this.onTap,
+  });
+
+  final StreamSource source;
+  final bool busy;
+  final bool disabled;
+  final VoidCallback onTap;
+
+  @override
+  State<_SourceTile> createState() => _SourceTileState();
+}
+
+class _SourceTileState extends State<_SourceTile> {
+  bool _hot = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final s = widget.source;
+    final instant = s.cached == true || s.url != null;
+    final meta = [
+      s.provider,
+      if (formatBytes(s.sizeBytes).isNotEmpty) formatBytes(s.sizeBytes),
+      if (s.seeders != null) '${s.seeders} seeds',
+      if (s.isTorrent && s.cached == false) 'not cached',
+    ];
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 10),
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 180),
+        decoration: BoxDecoration(
+          color: Colors.white.withValues(alpha: _hot ? 0.1 : 0.05),
+          borderRadius: BorderRadius.circular(16),
+          border: Border.all(
+            color: _hot
+                ? AppColors.violet.withValues(alpha: 0.7)
+                : Colors.white.withValues(alpha: 0.06),
+          ),
+          boxShadow: _hot
+              ? [
+                  BoxShadow(
+                    color: AppColors.violet.withValues(alpha: 0.25),
+                    blurRadius: 18,
+                  ),
+                ]
+              : null,
+        ),
+        child: InkWell(
+          borderRadius: BorderRadius.circular(16),
+          onTap: widget.disabled ? null : widget.onTap,
+          onHover: (v) => setState(() => _hot = v),
+          onFocusChange: (v) => setState(() => _hot = v),
+          child: Padding(
+            padding: const EdgeInsets.all(12),
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                _QualityBadge(quality: s.quality),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        s.description?.isNotEmpty == true
+                            ? s.description!.split('\n').first
+                            : s.title,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          fontWeight: FontWeight.w700,
+                          fontSize: 13.5,
+                        ),
+                      ),
+                      const SizedBox(height: 4),
+                      Text(
+                        meta.join('  ·  '),
+                        style: const TextStyle(
+                          color: AppColors.textDim,
+                          fontSize: 12,
+                        ),
+                      ),
+                      if (s.tags.isNotEmpty) ...[
+                        const SizedBox(height: 6),
+                        Wrap(
+                          spacing: 6,
+                          runSpacing: 4,
+                          children: [
+                            for (final tag in s.tags)
+                              Container(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 7,
+                                  vertical: 2,
+                                ),
+                                decoration: BoxDecoration(
+                                  borderRadius: BorderRadius.circular(6),
+                                  border: Border.all(color: Colors.white24),
+                                ),
+                                child: Text(
+                                  tag,
+                                  style: const TextStyle(fontSize: 10.5),
+                                ),
+                              ),
+                          ],
+                        ),
+                      ],
+                    ],
+                  ),
+                ),
+                const SizedBox(width: 8),
+                SizedBox(
+                  width: 28,
+                  height: 28,
+                  child: widget.busy
+                      ? const CircularProgressIndicator(strokeWidth: 2.5)
+                      : instant
+                      ? const Icon(Icons.bolt_rounded, color: AppColors.gold)
+                            .animate(onPlay: (c) => c.repeat(reverse: true))
+                            .scaleXY(begin: 0.9, end: 1.1, duration: 900.ms)
+                      : const Icon(
+                          Icons.cloud_download_outlined,
+                          color: AppColors.textDim,
+                        ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _QualityBadge extends StatelessWidget {
+  const _QualityBadge({required this.quality});
+  final StreamQuality quality;
+
+  @override
+  Widget build(BuildContext context) {
+    final premium = quality == StreamQuality.uhd;
+    return Container(
+      width: 58,
+      padding: const EdgeInsets.symmetric(vertical: 8),
+      alignment: Alignment.center,
+      decoration: BoxDecoration(
+        gradient: premium ? AppColors.accent : null,
+        color: premium ? null : Colors.white.withValues(alpha: 0.08),
+        borderRadius: BorderRadius.circular(10),
+      ),
+      child: Text(
+        quality.label,
+        style: TextStyle(
+          fontWeight: FontWeight.w900,
+          fontSize: 13,
+          color: quality == StreamQuality.cam ? AppColors.pink : Colors.white,
+        ),
+      ),
+    );
+  }
+}
+
+class _Message extends StatelessWidget {
+  const _Message({required this.icon, required this.text, this.action});
+  final IconData icon;
+  final String text;
+  final Widget? action;
+
+  @override
+  Widget build(BuildContext context) => Center(
+    child: Padding(
+      padding: const EdgeInsets.all(24),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(icon, size: 56, color: AppColors.textDim),
+          const SizedBox(height: 12),
+          Text(
+            text,
+            textAlign: TextAlign.center,
+            style: const TextStyle(color: AppColors.textDim, height: 1.5),
+          ),
+          ?action,
+        ],
+      ).animate().fadeIn(),
+    ),
+  );
+}

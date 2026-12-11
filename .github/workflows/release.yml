@@ -106,13 +106,22 @@ jobs:
           channel: stable
           cache: true
       - run: flutter build windows --release --build-name=${{ needs.version.outputs.semver }} --build-number=${{ needs.version.outputs.build }}
-      - name: Zip
+      - name: Zip (portable)
         shell: pwsh
         run: Compress-Archive -Path build/windows/x64/runner/Release/* -DestinationPath Cinevora-windows-x64.zip
+      - name: Build installer (Inno Setup)
+        shell: pwsh
+        run: |
+          $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          if (-not (Test-Path $iscc)) { choco install innosetup -y --no-progress; }
+          & $iscc /DAppVersion=${{ needs.version.outputs.semver }} "/DSourceDir=$PWD\build\windows\x64\runner\Release" "/DOutputDir=$PWD" windows\installer\cinevora.iss
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - uses: actions/upload-artifact@v4
         with:
           name: windows
-          path: Cinevora-windows-x64.zip
+          path: |
+            Cinevora-windows-x64.zip
+            Cinevora-Setup.exe
 
   linux:
     needs: version
@@ -197,7 +206,7 @@ jobs:
 
             | Platform | File |
             | --- | --- |
-            | Windows 10/11 (x64) | `Cinevora-windows-x64.zip`: unzip and run `cinevora.exe` |
+            | Windows 10/11 (x64) | `Cinevora-Setup.exe` installer, or the portable `Cinevora-windows-x64.zip` |
             | Android phone / TV | `Cinevora-android-arm64.apk` for most devices, or `-universal.apk` if unsure |
             | macOS | `Cinevora-macos.zip`: unsigned, right-click > Open the first time |
             | Linux (x64) | `Cinevora-linux-x64.tar.gz`: needs `libmpv` installed |
