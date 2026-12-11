@@ -88,7 +88,27 @@ The app works with no keys at all: without a TMDB key it uses Cinemeta for metad
 flutter run --dart-define=TMDB_KEY=your_key
 ```
 
-Every push builds an Android APK and a Windows folder in GitHub Actions (see the **Build** workflow's artifacts).
+## Downloads
+
+Every push to `main` publishes a new [GitHub Release](../../releases/latest) with builds for Windows (zip), Android (APK, phone and TV), macOS (unsigned zip), Linux (tar.gz) and iOS (unsigned IPA for sideloading). Pull requests are checked by the **Build** workflow.
+
+### Stable Android signing (one-time setup)
+
+Without signing secrets, each release's APK is signed with a throwaway key, so a new APK won't install over the old one. To fix that, create a keystore once and add four repository secrets (**Settings > Secrets and variables > Actions**):
+
+```sh
+keytool -genkeypair -v -keystore cinevora.jks -alias cinevora -keyalg RSA -keysize 2048 -validity 10000
+base64 -w0 cinevora.jks   # macOS: base64 -i cinevora.jks
+```
+
+| Secret | Value |
+| --- | --- |
+| `ANDROID_KEYSTORE_BASE64` | the base64 output |
+| `ANDROID_KEYSTORE_PASSWORD` | the keystore password |
+| `ANDROID_KEY_ALIAS` | `cinevora` |
+| `ANDROID_KEY_PASSWORD` | the key password |
+
+Keep `cinevora.jks` somewhere safe and out of the repo.
 
 ## Project layout
 
