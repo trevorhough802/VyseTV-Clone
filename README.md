@@ -122,7 +122,10 @@ newer `build.N` is published they download and install it on their own
   zip copies new files over itself after closing.
 - Linux and macOS: replace the app in place and relaunch.
 - Android: downloads the universal APK and opens the system installer. This
-  needs every release signed with the same key (see Android signing below).
+  needs every release signed with the same key. For testing, releases are
+  signed with the shared key in `android/app/testing-signing.jks`; it is
+  public, so set up the signing secrets below before a production release
+  (Android will then need one manual reinstall, because the key changes).
 - iOS: opens the release page.
 
 ## Plugin repositories (fallback HTTP streams)
