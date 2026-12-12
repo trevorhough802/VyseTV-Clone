@@ -13,6 +13,8 @@ class AppSettings {
     this.autoplayTrailers = true,
     this.trailerSound = false,
     this.reduceMotion = false,
+    this.discordEnabled = true,
+    this.discordClientId = '',
   });
 
   /// TMDB v3 API key or v4 read token. Empty means use Cinemeta.
@@ -24,6 +26,12 @@ class AppSettings {
   final bool trailerSound;
   final bool reduceMotion;
 
+  /// Show what's playing in Discord (desktop only).
+  final bool discordEnabled;
+
+  /// Discord application id used for Rich Presence.
+  final String discordClientId;
+
   bool get hasTmdb => tmdbKey.trim().isNotEmpty;
 
   AppSettings copyWith({
@@ -32,6 +40,8 @@ class AppSettings {
     bool? autoplayTrailers,
     bool? trailerSound,
     bool? reduceMotion,
+    bool? discordEnabled,
+    String? discordClientId,
   }) => AppSettings(
     tmdbKey: tmdbKey ?? this.tmdbKey,
     torboxKey: torboxKey ?? this.torboxKey,
@@ -48,6 +58,7 @@ class AppSettings {
 class SettingsNotifier extends Notifier<AppSettings> {
   static const _envTmdb = String.fromEnvironment('TMDB_KEY');
   static const _envTorbox = String.fromEnvironment('TORBOX_KEY');
+  static const _envDiscord = String.fromEnvironment('DISCORD_CLIENT_ID');
 
   SharedPreferences get _p => ref.read(sharedPrefsProvider);
 
@@ -60,6 +71,8 @@ class SettingsNotifier extends Notifier<AppSettings> {
       autoplayTrailers: p.getBool('autoplayTrailers') ?? true,
       trailerSound: p.getBool('trailerSound') ?? false,
       reduceMotion: p.getBool('reduceMotion') ?? false,
+      discordEnabled: p.getBool('discordEnabled') ?? true,
+      discordClientId: p.getString('discordClientId') ?? _envDiscord,
     );
   }
 
@@ -81,6 +94,16 @@ class SettingsNotifier extends Notifier<AppSettings> {
   void setTrailerSound(bool v) {
     _p.setBool('trailerSound', v);
     state = state.copyWith(trailerSound: v);
+  }
+
+  void setDiscordEnabled(bool v) {
+    _p.setBool('discordEnabled', v);
+    state = state.copyWith(discordEnabled: v);
+  }
+
+  void setDiscordClientId(String v) {
+    _p.setString('discordClientId', v.trim());
+    state = state.copyWith(discordClientId: v.trim());
   }
 
   void setReduceMotion(bool v) {

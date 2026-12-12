@@ -34,6 +34,7 @@ typedef GenreArgs = ({
   String genreId,
   String genreName,
   int page,
+  SortMode sort,
 });
 
 final genreCatalogProvider = FutureProvider.family<List<MediaItem>, GenreArgs>((
@@ -42,7 +43,12 @@ final genreCatalogProvider = FutureProvider.family<List<MediaItem>, GenreArgs>((
 ) {
   return ref
       .watch(metadataProvider)
-      .byGenre(a.type, Genre(a.genreId, a.genreName), page: a.page);
+      .byGenre(
+        a.type,
+        Genre(a.genreId, a.genreName),
+        page: a.page,
+        sort: a.sort,
+      );
 });
 
 final searchProvider = FutureProvider.autoDispose
@@ -94,9 +100,9 @@ final heroItemsProvider = FutureProvider<List<MediaDetails>>((ref) async {
     p.catalog(MediaType.series, CatalogKind.trending),
   ]);
   final picks = <MediaItem>[];
-  for (var i = 0; picks.length < 6 && i < 20; i++) {
+  for (var i = 0; picks.length < 8 && i < 20; i++) {
     for (final l in lists) {
-      if (i < l.length && l[i].backdropUrl != null && picks.length < 6) {
+      if (i < l.length && l[i].backdropUrl != null && picks.length < 8) {
         picks.add(l[i]);
       }
     }
@@ -110,4 +116,34 @@ final heroItemsProvider = FutureProvider<List<MediaDetails>>((ref) async {
     ),
   );
   return details.whereType<MediaDetails>().toList();
+});
+
+typedef GenreLookup = ({MediaType type, String name});
+
+/// Finds the provider's genre for a name shown on a title, bridging naming
+/// differences between TMDB movie/TV lists and Cinemeta.
+final genreByNameProvider = FutureProvider.family<Genre, GenreLookup>((
+  ref,
+  a,
+) async {
+  final list = await ref.watch(genresProvider(a.type).future);
+  String norm(String s) => s.toLowerCase().replaceAll(RegExp('[^a-z]'), '');
+  const aliases = {
+    'scifi': ['sciencefiction', 'scififantasy'],
+    'sciencefiction': ['scifi', 'scififantasy'],
+    'scififantasy': ['sciencefiction', 'scifi'],
+    'action': ['actionadventure'],
+    'adventure': ['actionadventure'],
+    'actionadventure': ['action', 'adventure'],
+    'war': ['warpolitics'],
+    'warpolitics': ['war'],
+    'fantasy': ['scififantasy'],
+  };
+  final want = norm(a.name);
+  for (final key in [want, ...?aliases[want]]) {
+    for (final g in list) {
+      if (norm(g.name) == key) return g;
+    }
+  }
+  return Genre(a.name, a.name);
 });

@@ -70,128 +70,215 @@ class PosterCard extends ConsumerStatefulWidget {
 class _PosterCardState extends ConsumerState<PosterCard> {
   bool _hot = false;
 
+  /// Pointer position over the card, -1..1 on each axis, for the 3D tilt.
+  Offset _tilt = Offset.zero;
+
   @override
   Widget build(BuildContext context) {
     final item = widget.item;
     final saved = ref.watch(libraryKeysProvider).contains(item.key);
     return SizedBox(
       width: widget.width,
-      child: AnimatedScale(
-        scale: _hot ? 1.07 : 1,
-        duration: const Duration(milliseconds: 220),
-        curve: Curves.easeOutCubic,
-        child: AnimatedContainer(
-          duration: const Duration(milliseconds: 220),
-          decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(16),
-            boxShadow: [
-              BoxShadow(
-                color: (_hot ? AppColors.violet : Colors.black).withValues(
-                  alpha: _hot ? 0.55 : 0.4,
-                ),
-                blurRadius: _hot ? 30 : 12,
-                offset: const Offset(0, 8),
-              ),
-            ],
+      child: MouseRegion(
+        onHover: (e) {
+          final box = context.findRenderObject() as RenderBox?;
+          if (box == null || !box.hasSize) return;
+          setState(
+            () => _tilt = Offset(
+              (e.localPosition.dx / box.size.width) * 2 - 1,
+              (e.localPosition.dy / box.size.height) * 2 - 1,
+            ),
+          );
+        },
+        onExit: (_) => setState(() => _tilt = Offset.zero),
+        child: TweenAnimationBuilder<Offset>(
+          tween: Tween(end: _hot ? _tilt : Offset.zero),
+          duration: const Duration(milliseconds: 250),
+          curve: Curves.easeOutCubic,
+          builder: (_, t, child) => Transform(
+            alignment: Alignment.center,
+            transform: Matrix4.identity()
+              ..setEntry(3, 2, 0.0012)
+              ..rotateX(-t.dy * 0.12)
+              ..rotateY(t.dx * 0.12),
+            child: child,
           ),
-          child: ClipRRect(
-            borderRadius: BorderRadius.circular(16),
-            child: Material(
-              color: AppColors.surface,
-              child: InkWell(
-                onTap: () => context.openTitle(item),
-                onHover: (v) => setState(() => _hot = v),
-                onFocusChange: (v) => setState(() => _hot = v),
-                child: AspectRatio(
-                  aspectRatio: 2 / 3,
-                  child: Stack(
-                    fit: StackFit.expand,
-                    children: [
-                      NetImage(item.posterUrl),
-                      // Title overlay fades in on hover.
-                      AnimatedOpacity(
-                        opacity: _hot || item.posterUrl == null ? 1 : 0,
-                        duration: const Duration(milliseconds: 200),
-                        child: DecoratedBox(
-                          decoration: BoxDecoration(
-                            gradient: LinearGradient(
-                              begin: Alignment.topCenter,
-                              end: Alignment.bottomCenter,
-                              colors: [
-                                Colors.transparent,
-                                Colors.black.withValues(alpha: 0.9),
-                              ],
-                              stops: const [0.45, 1],
-                            ),
-                          ),
-                          child: Align(
-                            alignment: Alignment.bottomLeft,
-                            child: Padding(
-                              padding: const EdgeInsets.all(10),
-                              child: Text(
-                                [
-                                  item.title,
-                                  if (item.year != null) '(${item.year})',
-                                ].join(' '),
-                                maxLines: 3,
-                                overflow: TextOverflow.ellipsis,
-                                style: const TextStyle(
-                                  fontWeight: FontWeight.w700,
-                                  fontSize: 13,
+          child: AnimatedScale(
+            scale: _hot ? 1.07 : 1,
+            duration: const Duration(milliseconds: 220),
+            curve: Curves.easeOutCubic,
+            child: AnimatedContainer(
+              duration: const Duration(milliseconds: 220),
+              decoration: BoxDecoration(
+                borderRadius: BorderRadius.circular(16),
+                boxShadow: [
+                  BoxShadow(
+                    color: (_hot ? AppColors.violet : Colors.black).withValues(
+                      alpha: _hot ? 0.55 : 0.4,
+                    ),
+                    blurRadius: _hot ? 30 : 12,
+                    offset: const Offset(0, 8),
+                  ),
+                ],
+              ),
+              child: ClipRRect(
+                borderRadius: BorderRadius.circular(16),
+                child: Material(
+                  color: AppColors.surface,
+                  child: InkWell(
+                    onTap: () => context.openTitle(item),
+                    onHover: (v) => setState(() => _hot = v),
+                    onFocusChange: (v) => setState(() => _hot = v),
+                    child: AspectRatio(
+                      aspectRatio: 2 / 3,
+                      child: Stack(
+                        fit: StackFit.expand,
+                        children: [
+                          NetImage(item.posterUrl),
+                          // Title overlay fades in on hover.
+                          AnimatedOpacity(
+                            opacity: _hot || item.posterUrl == null ? 1 : 0,
+                            duration: const Duration(milliseconds: 200),
+                            child: DecoratedBox(
+                              decoration: BoxDecoration(
+                                gradient: LinearGradient(
+                                  begin: Alignment.topCenter,
+                                  end: Alignment.bottomCenter,
+                                  colors: [
+                                    Colors.transparent,
+                                    Colors.black.withValues(alpha: 0.9),
+                                  ],
+                                  stops: const [0.45, 1],
                                 ),
                               ),
-                            ),
-                          ),
-                        ),
-                      ),
-                      if (item.rating != null && item.rating! > 0)
-                        Positioned(
-                          top: 8,
-                          left: 8,
-                          child: RatingPill(item.rating!),
-                        ),
-                      if (saved)
-                        Positioned(
-                          top: 8,
-                          right: 8,
-                          child:
-                              Container(
-                                padding: const EdgeInsets.all(5),
-                                decoration: const BoxDecoration(
-                                  gradient: AppColors.accent,
-                                  shape: BoxShape.circle,
-                                ),
-                                child: const Icon(
-                                  Icons.bookmark_rounded,
-                                  size: 14,
-                                ),
-                              ).animate().scale(
-                                duration: 300.ms,
-                                curve: Curves.easeOutBack,
-                              ),
-                        ),
-                      // Moving sheen on hover.
-                      if (_hot)
-                        IgnorePointer(
-                          child:
-                              const DecoratedBox(
-                                decoration: BoxDecoration(
-                                  gradient: LinearGradient(
-                                    colors: [
-                                      Colors.transparent,
-                                      Color(0x22FFFFFF),
-                                      Colors.transparent,
-                                    ],
+                              child: Align(
+                                alignment: Alignment.bottomLeft,
+                                child: Padding(
+                                  padding: const EdgeInsets.all(10),
+                                  child: Text(
+                                    [
+                                      item.title,
+                                      if (item.year != null) '(${item.year})',
+                                    ].join(' '),
+                                    maxLines: 3,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: const TextStyle(
+                                      fontWeight: FontWeight.w700,
+                                      fontSize: 13,
+                                    ),
                                   ),
                                 ),
-                              ).animate().slideX(
-                                begin: -1.2,
-                                end: 1.2,
-                                duration: 700.ms,
-                                curve: Curves.easeInOut,
                               ),
-                        ),
-                    ],
+                            ),
+                          ),
+                          if (item.rating != null && item.rating! > 0)
+                            Positioned(
+                              top: 8,
+                              left: 8,
+                              child: RatingPill(item.rating!),
+                            ),
+                          if (saved)
+                            Positioned(
+                              top: 8,
+                              right: 8,
+                              child:
+                                  Container(
+                                    padding: const EdgeInsets.all(5),
+                                    decoration: const BoxDecoration(
+                                      gradient: AppColors.accent,
+                                      shape: BoxShape.circle,
+                                    ),
+                                    child: const Icon(
+                                      Icons.bookmark_rounded,
+                                      size: 14,
+                                    ),
+                                  ).animate().scale(
+                                    duration: 300.ms,
+                                    curve: Curves.easeOutBack,
+                                  ),
+                            ),
+                          // Moving sheen on hover.
+                          if (_hot)
+                            IgnorePointer(
+                              child:
+                                  const DecoratedBox(
+                                    decoration: BoxDecoration(
+                                      gradient: LinearGradient(
+                                        colors: [
+                                          Colors.transparent,
+                                          Color(0x22FFFFFF),
+                                          Colors.transparent,
+                                        ],
+                                      ),
+                                    ),
+                                  ).animate().slideX(
+                                    begin: -1.2,
+                                    end: 1.2,
+                                    duration: 700.ms,
+                                    curve: Curves.easeInOut,
+                                  ),
+                            ),
+                          // Quick actions on hover: play glyph and library toggle.
+                          if (_hot)
+                            Center(
+                              child:
+                                  Container(
+                                        width: 52,
+                                        height: 52,
+                                        decoration: BoxDecoration(
+                                          gradient: AppColors.accent,
+                                          shape: BoxShape.circle,
+                                          boxShadow: [
+                                            BoxShadow(
+                                              color: AppColors.violet
+                                                  .withValues(alpha: 0.6),
+                                              blurRadius: 20,
+                                            ),
+                                          ],
+                                        ),
+                                        child: const Icon(
+                                          Icons.play_arrow_rounded,
+                                          size: 30,
+                                        ),
+                                      )
+                                      .animate()
+                                      .fadeIn(duration: 160.ms)
+                                      .scaleXY(
+                                        begin: 0.6,
+                                        curve: Curves.easeOutBack,
+                                      ),
+                            ),
+                          if (_hot && !saved)
+                            Positioned(
+                              top: 6,
+                              right: 6,
+                              child: Tooltip(
+                                message: 'Add to library',
+                                child: InkResponse(
+                                  radius: 18,
+                                  onTap: () => ref
+                                      .read(libraryStoreProvider)
+                                      .toggle(item),
+                                  child: Container(
+                                    padding: const EdgeInsets.all(5),
+                                    decoration: BoxDecoration(
+                                      color: Colors.black.withValues(
+                                        alpha: 0.55,
+                                      ),
+                                      shape: BoxShape.circle,
+                                      border: Border.all(color: Colors.white24),
+                                    ),
+                                    child: const Icon(
+                                      Icons.bookmark_add_outlined,
+                                      size: 14,
+                                    ),
+                                  ),
+                                ),
+                              ).animate().fadeIn(duration: 150.ms),
+                            ),
+                        ],
+                      ),
+                    ),
                   ),
                 ),
               ),

@@ -5,6 +5,8 @@ import 'package:go_router/go_router.dart';
 
 import '../../core/theme.dart';
 import '../../metadata/metadata_repository.dart';
+import '../../metadata/metadata_provider.dart';
+import '../../widgets/controls.dart';
 import '../../widgets/effects.dart';
 import '../../widgets/media_cards.dart';
 
@@ -19,6 +21,7 @@ class PersonPage extends ConsumerStatefulWidget {
 
 class _PersonPageState extends ConsumerState<PersonPage> {
   bool _bioExpanded = false;
+  SortMode _sort = SortMode.popular;
 
   @override
   Widget build(BuildContext context) {
@@ -144,8 +147,27 @@ class _PersonPageState extends ConsumerState<PersonPage> {
                     ),
                   ),
                 ),
-                const SliverToBoxAdapter(child: SectionTitle('Known for')),
-                PosterGrid(items: p.credits.take(60).toList()),
+                SliverToBoxAdapter(
+                  child: Padding(
+                    padding: EdgeInsets.only(right: context.gutter),
+                    child: Row(
+                      children: [
+                        const Expanded(child: SectionTitle('Known for')),
+                        SortMenu<SortMode>(
+                          value: _sort,
+                          options: SortMode.values,
+                          labelOf: (s) => s.label,
+                          iconOf: (s) => s.icon,
+                          onChanged: (s) => setState(() => _sort = s),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+                PosterGrid(
+                  key: ValueKey(_sort),
+                  items: _sort.apply(p.credits.take(80).toList()),
+                ),
                 const SliverToBoxAdapter(child: SizedBox(height: 80)),
               ],
             ),

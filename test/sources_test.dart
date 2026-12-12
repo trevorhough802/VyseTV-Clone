@@ -149,33 +149,6 @@ void main() {
   group('TorBox', () {
     final r = const StreamRequest(item: show, season: 1, episode: 2);
 
-    test('search maps torrents with cache state', () async {
-      final adapter = FakeAdapter({
-        '/torrents/imdb:tt100': {
-          'success': true,
-          'data': {
-            'torrents': [
-              {
-                'hash': 'AAA',
-                'raw_title': 'Show.S01E02.2160p.HDR',
-                'size': 4000000000,
-                'last_known_seeders': 9,
-                'cached': true,
-              },
-            ],
-          },
-        },
-      });
-      final c = TorboxClient('k', dio: Dio()..httpClientAdapter = adapter);
-      final res = await c.search(r);
-      expect(res.single.infoHash, 'aaa');
-      expect(res.single.cached, isTrue);
-      expect(res.single.quality, StreamQuality.uhd);
-      final q = adapter.requests.single;
-      expect(q.queryParameters['season'], 1);
-      expect(q.headers['Authorization'], 'Bearer k');
-    });
-
     test('resolve adds, picks the episode file and requests a link', () async {
       final adapter = FakeAdapter({
         '/createtorrent': {

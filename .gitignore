@@ -55,3 +55,4 @@ Thumbs.db
 .env.*
 !.env.example
 secrets.json
+tool/plugin_runtime/node_modules/

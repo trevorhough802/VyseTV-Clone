@@ -42,7 +42,10 @@ class AppShell extends ConsumerWidget {
       body: Stack(
         children: [
           Positioned.fill(child: AmbientBackground(animate: !reduceMotion)),
-          Positioned.fill(left: wide ? 92 : 0, child: shell),
+          Positioned.fill(
+            left: wide ? 92 : 0,
+            child: _TabFade(index: shell.currentIndex, child: shell),
+          ),
           if (wide)
             Positioned(
               left: 12,
@@ -100,12 +103,44 @@ class _SideRail extends StatelessWidget {
             const SizedBox(height: 16),
             const _Logo(),
             const SizedBox(height: 28),
-            for (var i = 0; i < _dests.length; i++)
-              _RailItem(
-                dest: _dests[i],
-                selected: i == index,
-                onTap: () => onTap(i),
-              ).animate().fadeIn(delay: (60 * i).ms).slideX(begin: -0.4),
+            Stack(
+              children: [
+                // One indicator that glides between tabs.
+                AnimatedPositioned(
+                  duration: const Duration(milliseconds: 420),
+                  curve: Curves.easeOutBack,
+                  top: 6.0 + 64 * index,
+                  left: 8,
+                  child: Container(
+                    width: 52,
+                    height: 52,
+                    decoration: BoxDecoration(
+                      gradient: AppColors.accent,
+                      borderRadius: BorderRadius.circular(16),
+                      boxShadow: [
+                        BoxShadow(
+                          color: AppColors.violet.withValues(alpha: 0.5),
+                          blurRadius: 16,
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+                Column(
+                  children: [
+                    for (var i = 0; i < _dests.length; i++)
+                      _RailItem(
+                            dest: _dests[i],
+                            selected: i == index,
+                            onTap: () => onTap(i),
+                          )
+                          .animate()
+                          .fadeIn(delay: (60 * i).ms)
+                          .slideX(begin: -0.4),
+                  ],
+                ),
+              ],
+            ),
           ],
         ),
       ),
@@ -150,19 +185,8 @@ class _RailItemState extends State<_RailItem> {
             width: 52,
             height: 52,
             decoration: BoxDecoration(
-              gradient: sel ? AppColors.accent : null,
-              color: sel
-                  ? null
-                  : Colors.white.withValues(alpha: _hot ? 0.1 : 0),
+              color: Colors.white.withValues(alpha: _hot && !sel ? 0.1 : 0),
               borderRadius: BorderRadius.circular(16),
-              boxShadow: sel
-                  ? [
-                      BoxShadow(
-                        color: AppColors.violet.withValues(alpha: 0.5),
-                        blurRadius: 16,
-                      ),
-                    ]
-                  : null,
             ),
             child: AnimatedScale(
               scale: _hot && !sel ? 1.15 : 1,
@@ -177,6 +201,53 @@ class _RailItemState extends State<_RailItem> {
       ),
     );
   }
+}
+
+/// Fades and lifts the page in whenever the tab changes, without
+/// rebuilding the tabs (their scroll positions and state survive).
+class _TabFade extends StatefulWidget {
+  const _TabFade({required this.index, required this.child});
+  final int index;
+  final Widget child;
+
+  @override
+  State<_TabFade> createState() => _TabFadeState();
+}
+
+class _TabFadeState extends State<_TabFade>
+    with SingleTickerProviderStateMixin {
+  late final _c = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 380),
+    value: 1,
+  );
+  late final _curve = CurvedAnimation(parent: _c, curve: Curves.easeOutCubic);
+
+  @override
+  void didUpdateWidget(_TabFade old) {
+    super.didUpdateWidget(old);
+    if (old.index != widget.index) _c.forward(from: 0);
+  }
+
+  @override
+  void dispose() {
+    _curve.dispose();
+    _c.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => AnimatedBuilder(
+    animation: _curve,
+    child: widget.child,
+    builder: (_, child) => Opacity(
+      opacity: 0.2 + 0.8 * _curve.value,
+      child: Transform.translate(
+        offset: Offset(0, 14 * (1 - _curve.value)),
+        child: child,
+      ),
+    ),
+  );
 }
 
 class _BottomBar extends StatelessWidget {

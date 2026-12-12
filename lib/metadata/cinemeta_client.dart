@@ -121,10 +121,17 @@ class CinemetaClient implements MetadataProvider {
     MediaType type,
     Genre genre, {
     int page = 1,
-  }) => _catalog(type, 'top', {
-    'genre': genre.id,
-    if (page > 1) 'skip': '${(page - 1) * 100}',
-  });
+    SortMode sort = SortMode.popular,
+  }) async {
+    // Cinemeta offers popularity and rating orderings per genre; the rest
+    // are sorted on the page we got.
+    final items = await _catalog(
+      type,
+      sort == SortMode.rating ? 'imdbRating' : 'top',
+      {'genre': genre.id, if (page > 1) 'skip': '${(page - 1) * 100}'},
+    );
+    return sort == SortMode.rating ? items : sort.apply(items);
+  }
 
   @override
   Future<List<MediaItem>> search(String query) async {

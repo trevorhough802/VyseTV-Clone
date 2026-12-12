@@ -1,67 +1,141 @@
+import 'package:dio/dio.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:youtube_explode_dart/youtube_explode_dart.dart';
 
 /// Direct stream URLs for a YouTube trailer, ready for media_kit.
 class TrailerStream {
-  const TrailerStream({required this.video, this.audio});
+  const TrailerStream({
+    required this.video,
+    this.audio,
+    this.width,
+    this.height,
+  });
 
-  /// Video (video-only, or muxed when no adaptive stream was usable).
+  /// Video: adaptive video-only, an HLS playlist, or a muxed file.
   final Uri video;
 
-  /// Separate audio track for adaptive streams; null when [video] is muxed.
+  /// Separate audio track for adaptive streams; null when [video] has audio.
   final Uri? audio;
+  final int? width;
+  final int? height;
+
+  double get aspectRatio => (width != null && height != null && height! > 0)
+      ? width! / height!
+      : 16 / 9;
 }
 
-/// Resolves YouTube keys to playable streams with youtube_explode_dart.
+/// Resolves YouTube keys to playable streams.
 ///
-/// Prefers H.264 MP4 at or below [maxHeight] since it hardware-decodes on
-/// every platform, falling back to any adaptive stream, then muxed.
+/// YouTube changes often, so this tries several player clients in turn and
+/// checks that the chosen URL actually serves bytes before using it:
+/// adaptive H.264 (hardware-decodes everywhere), then HLS, then muxed.
 class YoutubeTrailers {
-  YoutubeTrailers({this.maxHeight = 1080});
+  YoutubeTrailers({this.maxHeight = 1080, Dio? dio}) : _dio = dio ?? Dio();
 
   final int maxHeight;
+  final Dio _dio;
   final _yt = YoutubeExplode();
-  final _cache = <String, TrailerStream>{};
+  final _cache = <String, TrailerStream?>{};
+
+  static const _clients = [
+    [YoutubeApiClient.androidSdkless],
+    [YoutubeApiClient.androidVr],
+    [YoutubeApiClient.safari],
+    [YoutubeApiClient.tv],
+  ];
 
   Future<TrailerStream?> resolve(String key) async {
-    final cached = _cache[key];
-    if (cached != null) return cached;
-    try {
-      final m = await _yt.videos.streams.getManifest(
-        key,
-        ytClients: [
-          YoutubeApiClient.androidVr,
-          YoutubeApiClient.androidSdkless,
-        ],
-      );
-      final videos =
-          m.videoOnly
-              .where((v) => v.videoResolution.height <= maxHeight)
-              .toList()
-            ..sort((a, b) {
-              int score(VideoOnlyStreamInfo v) =>
-                  (v.videoCodec.startsWith('avc1') ? 100000 : 0) +
-                  v.videoResolution.height;
-              return score(b).compareTo(score(a));
-            });
-      final audios = m.audioOnly.toList()
-        ..sort(
-          (a, b) => b.bitrate.bitsPerSecond.compareTo(a.bitrate.bitsPerSecond),
-        );
-
-      TrailerStream? out;
-      if (videos.isNotEmpty) {
-        out = TrailerStream(
-          video: videos.first.url,
-          audio: audios.isEmpty ? null : audios.first.url,
-        );
-      } else if (m.muxed.isNotEmpty) {
-        out = TrailerStream(video: m.muxed.withHighestBitrate().url);
+    if (_cache.containsKey(key)) return _cache[key];
+    for (final clients in _clients) {
+      try {
+        final m = await _yt.videos.streams
+            .getManifest(key, ytClients: clients)
+            .timeout(const Duration(seconds: 12));
+        final pick = _pick(m);
+        if (pick != null && await _reachable(pick.video)) {
+          return _cache[key] = pick;
+        }
+      } catch (e) {
+        debugPrint('Trailer $key via ${clients.first}: $e');
       }
-      if (out != null) _cache[key] = out;
-      return out;
+    }
+    return _cache[key] = null;
+  }
+
+  TrailerStream? _pick(StreamManifest m) {
+    final videos =
+        m.videoOnly
+            .where(
+              (v) =>
+                  v.videoResolution.height <= maxHeight &&
+                  v.container == StreamContainer.mp4,
+            )
+            .toList()
+          ..sort((a, b) {
+            int score(VideoOnlyStreamInfo v) =>
+                (v.videoCodec.startsWith('avc1') ? 100000 : 0) +
+                v.videoResolution.height;
+            return score(b).compareTo(score(a));
+          });
+    final audios =
+        m.audioOnly.where((a) => a.container == StreamContainer.mp4).toList()
+          ..sort(
+            (a, b) =>
+                b.bitrate.bitsPerSecond.compareTo(a.bitrate.bitsPerSecond),
+          );
+    if (videos.isNotEmpty && audios.isNotEmpty) {
+      final v = videos.first;
+      return TrailerStream(
+        video: v.url,
+        audio: audios.first.url,
+        width: v.videoResolution.width,
+        height: v.videoResolution.height,
+      );
+    }
+    final hls =
+        m.hls
+            .whereType<HlsMuxedStreamInfo>()
+            .where((h) => h.videoResolution.height <= maxHeight)
+            .toList()
+          ..sort(
+            (a, b) =>
+                b.videoResolution.height.compareTo(a.videoResolution.height),
+          );
+    if (hls.isNotEmpty) {
+      final h = hls.first;
+      return TrailerStream(
+        video: h.url,
+        width: h.videoResolution.width,
+        height: h.videoResolution.height,
+      );
+    }
+    if (m.muxed.isNotEmpty) {
+      final mx = m.muxed.withHighestBitrate();
+      return TrailerStream(
+        video: mx.url,
+        width: mx.videoResolution.width,
+        height: mx.videoResolution.height,
+      );
+    }
+    return null;
+  }
+
+  /// A 2-byte ranged GET: googlevideo answers 403 for blocked URLs.
+  Future<bool> _reachable(Uri url) async {
+    try {
+      final r = await _dio.getUri<dynamic>(
+        url,
+        options: Options(
+          headers: {'Range': 'bytes=0-1'},
+          responseType: ResponseType.bytes,
+          validateStatus: (_) => true,
+          receiveTimeout: const Duration(seconds: 8),
+        ),
+      );
+      return r.statusCode == 200 || r.statusCode == 206;
     } catch (_) {
-      return null;
+      return false;
     }
   }
 

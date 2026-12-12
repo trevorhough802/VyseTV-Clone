@@ -105,7 +105,7 @@ jobs:
           flutter-version: ${{ env.FLUTTER_VERSION }}
           channel: stable
           cache: true
-      - run: flutter build windows --release --build-name=${{ needs.version.outputs.semver }} --build-number=${{ needs.version.outputs.build }}
+      - run: flutter build windows --release --build-name=${{ needs.version.outputs.semver }} --build-number=${{ needs.version.outputs.build }} --dart-define=DISCORD_CLIENT_ID=${{ vars.DISCORD_CLIENT_ID }}
       - name: Zip (portable)
         shell: pwsh
         run: Compress-Archive -Path build/windows/x64/runner/Release/* -DestinationPath Cinevora-windows-x64.zip
@@ -136,7 +136,7 @@ jobs:
           flutter-version: ${{ env.FLUTTER_VERSION }}
           channel: stable
           cache: true
-      - run: flutter build linux --release --build-name=${{ needs.version.outputs.semver }} --build-number=${{ needs.version.outputs.build }}
+      - run: flutter build linux --release --build-name=${{ needs.version.outputs.semver }} --build-number=${{ needs.version.outputs.build }} --dart-define=DISCORD_CLIENT_ID=${{ vars.DISCORD_CLIENT_ID }}
       - run: tar -czf Cinevora-linux-x64.tar.gz -C build/linux/x64/release/bundle .
       - uses: actions/upload-artifact@v4
         with:
@@ -153,7 +153,7 @@ jobs:
           flutter-version: ${{ env.FLUTTER_VERSION }}
           channel: stable
           cache: true
-      - run: flutter build macos --release --build-name=${{ needs.version.outputs.semver }} --build-number=${{ needs.version.outputs.build }}
+      - run: flutter build macos --release --build-name=${{ needs.version.outputs.semver }} --build-number=${{ needs.version.outputs.build }} --dart-define=DISCORD_CLIENT_ID=${{ vars.DISCORD_CLIENT_ID }}
       - name: Zip app (unsigned)
         run: ditto -c -k --keepParent build/macos/Build/Products/Release/*.app Cinevora-macos.zip
       - uses: actions/upload-artifact@v4

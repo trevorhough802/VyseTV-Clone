@@ -6,6 +6,7 @@ import 'package:cinevora/features/library/library_store.dart';
 import 'package:cinevora/metadata/metadata_provider.dart';
 import 'package:cinevora/metadata/metadata_repository.dart';
 import 'package:cinevora/metadata/models.dart';
+import 'package:cinevora/widgets/media_cards.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
@@ -49,6 +50,7 @@ class FakeMetadata implements MetadataProvider {
     MediaType type,
     Genre genre, {
     int page = 1,
+    SortMode sort = SortMode.popular,
   }) => catalog(type, CatalogKind.popular, page: page);
 
   @override
@@ -135,7 +137,7 @@ Future<void> settle(WidgetTester tester) async {
 Future<void> visitEverything(WidgetTester tester) async {
   appRouter.go('/home');
   await settle(tester);
-  expect(find.textContaining('TRENDING NOW'), findsOneWidget);
+  expect(find.textContaining('TRENDING'), findsOneWidget);
   await tester.scrollUntilVisible(
     find.text('Continue watching'),
     200,
@@ -193,6 +195,13 @@ Future<void> visitEverything(WidgetTester tester) async {
     scrollable: find.byType(Scrollable).first,
   );
   expect(find.textContaining('S01E02'), findsOneWidget);
+
+  appRouter.push('/genre/movie/Sci-Fi');
+  await settle(tester);
+  expect(find.text('Sci-Fi'), findsWidgets);
+  expect(find.byType(PosterCard), findsWidgets);
+  appRouter.pop();
+  await settle(tester);
 
   appRouter.push('/person/tmdb:1');
   await settle(tester);

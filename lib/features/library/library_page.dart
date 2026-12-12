@@ -5,11 +5,23 @@ import 'package:go_router/go_router.dart';
 
 import '../../core/theme.dart';
 import '../../metadata/models.dart';
+import '../../widgets/controls.dart';
 import '../../widgets/effects.dart';
 import '../../widgets/media_cards.dart';
 import 'library_store.dart';
 
-enum _Sort { recent, title, year }
+enum _Sort {
+  recent('Recently added', Icons.schedule_rounded),
+  oldestAdded('First added', Icons.history_toggle_off_rounded),
+  title('Title A–Z', Icons.sort_by_alpha_rounded),
+  newest('Newest release', Icons.new_releases_rounded),
+  oldest('Oldest release', Icons.history_rounded),
+  rating('Highest rated', Icons.star_rounded);
+
+  const _Sort(this.label, this.icon);
+  final String label;
+  final IconData icon;
+}
 
 class LibraryPage extends ConsumerStatefulWidget {
   const LibraryPage({super.key});
@@ -32,13 +44,23 @@ class _LibraryPageState extends ConsumerState<LibraryPage> {
     switch (_sort) {
       case _Sort.recent:
         break;
+      case _Sort.oldestAdded:
+        entries.setAll(0, entries.reversed.toList());
       case _Sort.title:
         entries.sort(
           (a, b) =>
               a.item.title.toLowerCase().compareTo(b.item.title.toLowerCase()),
         );
-      case _Sort.year:
+      case _Sort.newest:
         entries.sort((a, b) => (b.item.year ?? 0).compareTo(a.item.year ?? 0));
+      case _Sort.oldest:
+        entries.sort(
+          (a, b) => (a.item.year ?? 9999).compareTo(b.item.year ?? 9999),
+        );
+      case _Sort.rating:
+        entries.sort(
+          (a, b) => (b.item.rating ?? 0).compareTo(a.item.rating ?? 0),
+        );
     }
 
     return CustomScrollView(
@@ -96,32 +118,20 @@ class _LibraryPageState extends ConsumerState<LibraryPage> {
                               ('Movies', MediaType.movie),
                               ('Series', MediaType.series),
                             ])
-                              ChoiceChip(
-                                label: Text(label),
+                              Pill(
+                                label: label,
                                 selected: _type == type,
-                                showCheckmark: false,
-                                selectedColor: AppColors.violet,
-                                onSelected: (_) => setState(() => _type = type),
+                                onTap: () => setState(() => _type = type),
                               ),
                           ],
                         ),
                       ),
-                      PopupMenuButton<_Sort>(
-                        tooltip: 'Sort',
-                        initialValue: _sort,
-                        onSelected: (s) => setState(() => _sort = s),
-                        icon: const Icon(Icons.sort_rounded),
-                        itemBuilder: (_) => const [
-                          PopupMenuItem(
-                            value: _Sort.recent,
-                            child: Text('Recently added'),
-                          ),
-                          PopupMenuItem(
-                            value: _Sort.title,
-                            child: Text('Title'),
-                          ),
-                          PopupMenuItem(value: _Sort.year, child: Text('Year')),
-                        ],
+                      SortMenu<_Sort>(
+                        value: _sort,
+                        options: _Sort.values,
+                        labelOf: (s) => s.label,
+                        iconOf: (s) => s.icon,
+                        onChanged: (s) => setState(() => _sort = s),
                       ),
                     ],
                   ),

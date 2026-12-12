@@ -6,7 +6,9 @@ import 'package:go_router/go_router.dart';
 import '../../core/theme.dart';
 import '../../metadata/metadata_repository.dart';
 import '../../metadata/models.dart';
+import '../../widgets/controls.dart';
 import '../../widgets/effects.dart';
+import '../discover/discover_page.dart';
 import '../../widgets/media_cards.dart';
 import '../../sources/models.dart';
 import '../history/history_store.dart';
@@ -253,11 +255,19 @@ class _Header extends ConsumerWidget {
             spacing: 6,
             runSpacing: 6,
             children: [
-              for (final g in item.genres.toSet())
-                Chip(
-                  label: Text(g, style: const TextStyle(fontSize: 12)),
-                  visualDensity: VisualDensity.compact,
-                ),
+              for (final (i, g) in item.genres.toSet().indexed)
+                Pill(
+                      label: g,
+                      dense: true,
+                      icon: Icons.tag_rounded,
+                      onTap: () => context.openGenre(item.type, g),
+                    )
+                    .animate()
+                    .fadeIn(delay: (200 + 40 * i).ms)
+                    .scale(
+                      begin: const Offset(0.85, 0.85),
+                      curve: Curves.easeOutBack,
+                    ),
             ],
           ),
         ],
@@ -507,12 +517,12 @@ class _EpisodesState extends ConsumerState<_Episodes> {
             separatorBuilder: (_, _) => const SizedBox(width: 8),
             itemBuilder: (_, i) {
               final s = d.seasons[i];
-              return ChoiceChip(
-                label: Text(s.name),
-                selected: s.number == _season,
-                showCheckmark: false,
-                selectedColor: AppColors.violet,
-                onSelected: (_) => setState(() => _season = s.number),
+              return Center(
+                child: Pill(
+                  label: s.name,
+                  selected: s.number == _season,
+                  onTap: () => setState(() => _season = s.number),
+                ),
               );
             },
           ),
