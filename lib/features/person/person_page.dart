@@ -26,7 +26,6 @@ class _PersonPageState extends ConsumerState<PersonPage> {
   @override
   Widget build(BuildContext context) {
     final async = ref.watch(personProvider(widget.id));
-    final t = Theme.of(context).textTheme;
 
     return Scaffold(
       body: Stack(
@@ -62,10 +61,11 @@ class _PersonPageState extends ConsumerState<PersonPage> {
                                   borderRadius: BorderRadius.circular(22),
                                   boxShadow: [
                                     BoxShadow(
-                                      color: AppColors.cyan.withValues(
-                                        alpha: 0.3,
+                                      color: Colors.black.withValues(
+                                        alpha: 0.5,
                                       ),
                                       blurRadius: 40,
+                                      offset: const Offset(0, 18),
                                     ),
                                   ],
                                 ),
@@ -79,7 +79,7 @@ class _PersonPageState extends ConsumerState<PersonPage> {
                               )
                               .animate()
                               .fadeIn(duration: 500.ms)
-                              .scaleXY(begin: 0.9, curve: Curves.easeOutBack),
+                              .scaleXY(begin: 0.9, curve: Motion.emphasized),
                           const SizedBox(width: 32, height: 20),
                           Flexible(
                             flex: context.isCompact ? 0 : 1,
@@ -88,9 +88,11 @@ class _PersonPageState extends ConsumerState<PersonPage> {
                                       crossAxisAlignment:
                                           CrossAxisAlignment.start,
                                       children: [
-                                        GradientText(
+                                        Text(
                                           p.name,
-                                          style: t.displaySmall,
+                                          style: context.isCompact
+                                              ? AppText.title1
+                                              : AppText.largeTitle,
                                         ),
                                         const SizedBox(height: 8),
                                         Text(

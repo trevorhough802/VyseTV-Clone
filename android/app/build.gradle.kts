@@ -31,7 +31,9 @@ android {
 
     // Release signing comes from environment variables set by CI from repo
     // secrets (see .github/workflows/release.yml). Without them, release
-    // builds fall back to the debug key so local `flutter run --release` works.
+    // builds use the shared TESTING key committed at app/testing-signing.jks,
+    // so every build has the same signature and auto-updates can install
+    // over each other. That key is public: switch to secrets for production.
     val releaseKeystore = System.getenv("CINEVORA_KEYSTORE_PATH")
     signingConfigs {
         if (releaseKeystore != null && file(releaseKeystore).exists()) {
@@ -40,6 +42,13 @@ android {
                 storePassword = System.getenv("CINEVORA_KEYSTORE_PASSWORD")
                 keyAlias = System.getenv("CINEVORA_KEY_ALIAS")
                 keyPassword = System.getenv("CINEVORA_KEY_PASSWORD")
+            }
+        } else if (file("testing-signing.jks").exists()) {
+            create("release") {
+                storeFile = file("testing-signing.jks")
+                storePassword = "cinevora-testing"
+                keyAlias = "cinevora"
+                keyPassword = "cinevora-testing"
             }
         }
     }

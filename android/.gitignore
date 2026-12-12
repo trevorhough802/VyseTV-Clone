@@ -12,3 +12,6 @@ GeneratedPluginRegistrant.java
 key.properties
 **/*.keystore
 **/*.jks
+
+# TESTING ONLY shared signing key (see android/app/build.gradle.kts).
+!app/testing-signing.jks

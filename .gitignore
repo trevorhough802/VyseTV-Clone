@@ -56,3 +56,7 @@ Thumbs.db
 !.env.example
 secrets.json
 tool/plugin_runtime/node_modules/
+
+# TESTING ONLY: shared Android signing key so auto-updates install over
+# each other. Public on purpose; replace with secrets before production.
+!android/app/testing-signing.jks

@@ -6,7 +6,8 @@ import 'package:shimmer/shimmer.dart';
 
 import '../core/theme.dart';
 
-/// Slowly drifting colour blobs behind every page.
+/// The canvas behind every page: near-black with a faint, slow-moving
+/// light source, like a dim room lit by the screen.
 class AmbientBackground extends StatefulWidget {
   const AmbientBackground({super.key, this.animate = true});
   final bool animate;
@@ -19,7 +20,7 @@ class _AmbientBackgroundState extends State<AmbientBackground>
     with SingleTickerProviderStateMixin {
   late final _c = AnimationController(
     vsync: this,
-    duration: const Duration(seconds: 40),
+    duration: const Duration(seconds: 60),
   );
 
   @override
@@ -44,64 +45,64 @@ class _AmbientBackgroundState extends State<AmbientBackground>
   @override
   Widget build(BuildContext context) => RepaintBoundary(
     child: CustomPaint(
-      painter: _BlobPainter(_c),
+      painter: _GlowPainter(_c),
       child: const SizedBox.expand(),
     ),
   );
 }
 
-class _BlobPainter extends CustomPainter {
-  _BlobPainter(this.t) : super(repaint: t);
+class _GlowPainter extends CustomPainter {
+  _GlowPainter(this.t) : super(repaint: t);
   final Animation<double> t;
 
   @override
   void paint(Canvas canvas, Size size) {
     canvas.drawRect(Offset.zero & size, Paint()..color = AppColors.background);
     final a = t.value * 2 * math.pi;
-    void blob(Color c, double x, double y, double r) {
+    void glow(Color c, double x, double y, double r, double alpha) {
       final center = Offset(size.width * x, size.height * y);
-      final radius = size.shortestSide * r;
+      final radius = size.longestSide * r;
       canvas.drawCircle(
         center,
         radius,
         Paint()
           ..shader = RadialGradient(
-            colors: [c.withValues(alpha: 0.22), c.withValues(alpha: 0)],
+            colors: [
+              c.withValues(alpha: alpha),
+              c.withValues(alpha: 0),
+            ],
           ).createShader(Rect.fromCircle(center: center, radius: radius)),
       );
     }
 
-    blob(
+    glow(
       AppColors.violet,
-      0.15 + 0.08 * math.sin(a),
-      0.2 + 0.1 * math.cos(a),
-      0.9,
+      0.2 + 0.05 * math.sin(a),
+      -0.1 + 0.04 * math.cos(a),
+      0.7,
+      0.07,
     );
-    blob(
+    glow(
       AppColors.cyan,
-      0.85 + 0.07 * math.cos(a * 2),
-      0.75 + 0.08 * math.sin(a),
-      0.8,
-    );
-    blob(
-      AppColors.pink,
-      0.55 + 0.12 * math.sin(a * 3),
-      0.05 + 0.05 * math.cos(a),
-      0.5,
+      0.95 + 0.04 * math.cos(a),
+      1.05 + 0.04 * math.sin(a),
+      0.6,
+      0.04,
     );
   }
 
   @override
-  bool shouldRepaint(_BlobPainter old) => false;
+  bool shouldRepaint(_GlowPainter old) => false;
 }
 
-/// Frosted glass surface.
+/// Translucent dark material with a hairline edge and a soft top light,
+/// for bars, panels, sheets and floating controls.
 class Glass extends StatelessWidget {
   const Glass({
     super.key,
     required this.child,
-    this.radius = 20,
-    this.blur = 24,
+    this.radius = Radii.lg,
+    this.blur = 30,
     this.opacity = 0.08,
     this.padding,
   });
@@ -109,21 +110,37 @@ class Glass extends StatelessWidget {
   final Widget child;
   final double radius;
   final double blur;
+
+  /// 0 = darkest material, higher = lighter and more opaque.
   final double opacity;
   final EdgeInsetsGeometry? padding;
 
   @override
   Widget build(BuildContext context) {
     final r = BorderRadius.circular(radius);
-    return ClipRRect(
+    final fill = Color.lerp(
+      const Color(0xFF16161B),
+      const Color(0xFF3A3A44),
+      (opacity * 3).clamp(0.0, 1.0),
+    )!;
+    return ClipRSuperellipse(
       borderRadius: r,
       child: BackdropFilter(
         filter: ImageFilter.blur(sigmaX: blur, sigmaY: blur),
         child: DecoratedBox(
-          decoration: BoxDecoration(
-            borderRadius: r,
-            color: Colors.white.withValues(alpha: opacity),
-            border: Border.all(color: Colors.white.withValues(alpha: 0.10)),
+          decoration: ShapeDecoration(
+            shape: RoundedSuperellipseBorder(
+              borderRadius: r,
+              side: const BorderSide(color: Color(0x1FFFFFFF), width: 0.8),
+            ),
+            gradient: LinearGradient(
+              begin: Alignment.topCenter,
+              end: Alignment.bottomCenter,
+              colors: [
+                fill.withValues(alpha: 0.72),
+                fill.withValues(alpha: 0.6),
+              ],
+            ),
           ),
           // Transparent Material so list tiles and ink inside paint here.
           child: Material(
@@ -136,7 +153,7 @@ class Glass extends StatelessWidget {
   }
 }
 
-/// Text painted with the accent gradient.
+/// Large title text with a barely-there vertical sheen.
 class GradientText extends StatelessWidget {
   const GradientText(this.text, {super.key, this.style});
   final String text;
@@ -145,62 +162,121 @@ class GradientText extends StatelessWidget {
   @override
   Widget build(BuildContext context) => ShaderMask(
     blendMode: BlendMode.srcIn,
-    shaderCallback: (r) => AppColors.accent.createShader(r),
+    shaderCallback: (r) => const LinearGradient(
+      begin: Alignment.topCenter,
+      end: Alignment.bottomCenter,
+      colors: [Colors.white, Color(0xFFD4D4DC)],
+    ).createShader(r),
     child: Text(text, style: style),
   );
 }
 
-/// Skeleton block with a moving sheen.
+/// Loading placeholder with a slow, low-contrast sheen.
 class Skeleton extends StatelessWidget {
-  const Skeleton({super.key, this.width, this.height, this.radius = 14});
+  const Skeleton({super.key, this.width, this.height, this.radius = Radii.md});
   final double? width;
   final double? height;
   final double radius;
 
   @override
   Widget build(BuildContext context) => Shimmer.fromColors(
-    baseColor: Colors.white.withValues(alpha: 0.05),
-    highlightColor: Colors.white.withValues(alpha: 0.14),
-    period: const Duration(milliseconds: 1400),
+    baseColor: Colors.white.withValues(alpha: 0.04),
+    highlightColor: Colors.white.withValues(alpha: 0.09),
+    period: const Duration(milliseconds: 1800),
     child: Container(
       width: width,
       height: height,
-      decoration: BoxDecoration(
+      decoration: ShapeDecoration(
         color: Colors.white,
-        borderRadius: BorderRadius.circular(radius),
+        shape: RoundedSuperellipseBorder(
+          borderRadius: BorderRadius.circular(radius),
+        ),
       ),
     ),
   );
 }
 
-/// Small rating chip with a star.
+/// Compact rating: gold star and score on a dark translucent capsule.
 class RatingPill extends StatelessWidget {
   const RatingPill(this.rating, {super.key});
   final double rating;
 
   @override
   Widget build(BuildContext context) => Container(
-    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+    padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
     decoration: BoxDecoration(
-      color: Colors.black.withValues(alpha: 0.55),
+      color: Colors.black.withValues(alpha: 0.5),
       borderRadius: BorderRadius.circular(99),
+      border: Border.all(color: AppColors.hairline, width: 0.8),
     ),
     child: Row(
       mainAxisSize: MainAxisSize.min,
       children: [
-        const Icon(Icons.star_rounded, size: 14, color: AppColors.gold),
+        const Icon(Icons.star_rounded, size: 13, color: AppColors.gold),
         const SizedBox(width: 3),
         Text(
           rating.toStringAsFixed(1),
-          style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700),
+          style: const TextStyle(
+            fontSize: 12,
+            fontWeight: FontWeight.w600,
+            color: AppColors.label,
+            fontFeatures: [FontFeature.tabularFigures()],
+          ),
         ),
       ],
     ),
   );
 }
 
-/// Button with the accent gradient and a glow that grows on hover.
-class GlowButton extends StatefulWidget {
+/// Shared press/hover behaviour: gentle lift on hover, settle on press.
+class _Pressable extends StatefulWidget {
+  const _Pressable({required this.builder, required this.onTap});
+  final Widget Function(bool hot, bool down) builder;
+  final VoidCallback? onTap;
+
+  @override
+  State<_Pressable> createState() => _PressableState();
+}
+
+class _PressableState extends State<_Pressable> {
+  bool _hot = false;
+  bool _down = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final enabled = widget.onTap != null;
+    return FocusableActionDetector(
+      enabled: enabled,
+      mouseCursor: enabled ? SystemMouseCursors.click : MouseCursor.defer,
+      onShowHoverHighlight: (v) => setState(() => _hot = v),
+      onShowFocusHighlight: (v) => setState(() => _hot = v),
+      actions: {
+        ActivateIntent: CallbackAction<ActivateIntent>(
+          onInvoke: (_) => widget.onTap?.call(),
+        ),
+      },
+      child: GestureDetector(
+        onTapDown: enabled ? (_) => setState(() => _down = true) : null,
+        onTapCancel: () => setState(() => _down = false),
+        onTapUp: (_) => setState(() => _down = false),
+        onTap: widget.onTap,
+        child: AnimatedScale(
+          scale: _down ? 0.96 : (_hot ? 1.02 : 1),
+          duration: Motion.fast,
+          curve: Motion.emphasized,
+          child: AnimatedOpacity(
+            opacity: enabled ? 1 : 0.4,
+            duration: Motion.fast,
+            child: widget.builder(_hot, _down),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Primary action: solid white with dark label, like a system play button.
+class GlowButton extends StatelessWidget {
   const GlowButton({
     super.key,
     required this.label,
@@ -213,67 +289,49 @@ class GlowButton extends StatefulWidget {
   final VoidCallback? onPressed;
 
   @override
-  State<GlowButton> createState() => _GlowButtonState();
-}
-
-class _GlowButtonState extends State<GlowButton> {
-  bool _hot = false;
-
-  @override
-  Widget build(BuildContext context) {
-    return AnimatedScale(
-      scale: _hot ? 1.04 : 1,
-      duration: const Duration(milliseconds: 180),
-      curve: Curves.easeOutBack,
-      child: AnimatedContainer(
-        duration: const Duration(milliseconds: 220),
-        decoration: BoxDecoration(
-          gradient: AppColors.accent,
-          borderRadius: BorderRadius.circular(99),
-          boxShadow: [
-            BoxShadow(
-              color: AppColors.violet.withValues(alpha: _hot ? 0.6 : 0.3),
-              blurRadius: _hot ? 28 : 14,
-              spreadRadius: _hot ? 2 : 0,
-            ),
-          ],
+  Widget build(BuildContext context) => _Pressable(
+    onTap: onPressed,
+    builder: (hot, _) => AnimatedContainer(
+      duration: Motion.fast,
+      height: 46,
+      padding: const EdgeInsets.symmetric(horizontal: 22),
+      decoration: ShapeDecoration(
+        color: hot ? Colors.white : const Color(0xFFF2F2F5),
+        shape: RoundedSuperellipseBorder(
+          borderRadius: BorderRadius.circular(Radii.md),
         ),
-        child: Material(
-          type: MaterialType.transparency,
-          child: InkWell(
-            borderRadius: BorderRadius.circular(99),
-            onTap: widget.onPressed,
-            onHover: (v) => setState(() => _hot = v),
-            onFocusChange: (v) => setState(() => _hot = v),
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 22, vertical: 13),
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  if (widget.icon != null) ...[
-                    Icon(widget.icon, color: Colors.white, size: 22),
-                    const SizedBox(width: 8),
-                  ],
-                  Text(
-                    widget.label,
-                    style: const TextStyle(
-                      color: Colors.white,
-                      fontWeight: FontWeight.w800,
-                      fontSize: 15,
-                    ),
-                  ),
-                ],
-              ),
+        shadows: [
+          BoxShadow(
+            color: Colors.black.withValues(alpha: hot ? 0.45 : 0.3),
+            blurRadius: hot ? 24 : 14,
+            offset: const Offset(0, 6),
+          ),
+        ],
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          if (icon != null) ...[
+            Icon(icon, color: Colors.black, size: 24),
+            const SizedBox(width: 6),
+          ],
+          Text(
+            label,
+            style: const TextStyle(
+              color: Colors.black,
+              fontWeight: FontWeight.w600,
+              fontSize: 15,
+              letterSpacing: -0.2,
             ),
           ),
-        ),
+        ],
       ),
-    );
-  }
+    ),
+  );
 }
 
-/// Translucent pill button used next to [GlowButton].
-class GlassButton extends StatefulWidget {
+/// Secondary action on translucent material.
+class GlassButton extends StatelessWidget {
   const GlassButton({
     super.key,
     required this.onPressed,
@@ -288,60 +346,61 @@ class GlassButton extends StatefulWidget {
   final bool active;
 
   @override
-  State<GlassButton> createState() => _GlassButtonState();
-}
-
-class _GlassButtonState extends State<GlassButton> {
-  bool _hot = false;
-
-  @override
-  Widget build(BuildContext context) {
-    return AnimatedScale(
-      scale: _hot ? 1.06 : 1,
-      duration: const Duration(milliseconds: 160),
-      child: Glass(
-        radius: 99,
-        opacity: _hot ? 0.18 : 0.1,
-        child: Material(
-          type: MaterialType.transparency,
-          child: InkWell(
-            onTap: widget.onPressed,
-            onHover: (v) => setState(() => _hot = v),
-            onFocusChange: (v) => setState(() => _hot = v),
-            child: Padding(
-              padding: EdgeInsets.symmetric(
-                horizontal: widget.label == null ? 12 : 18,
-                vertical: 12,
-              ),
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  AnimatedSwitcher(
-                    duration: const Duration(milliseconds: 250),
-                    transitionBuilder: (c, a) =>
-                        ScaleTransition(scale: a, child: c),
-                    child: Icon(
-                      widget.icon,
-                      key: ValueKey(widget.icon),
-                      color: widget.active ? AppColors.cyan : Colors.white,
-                      size: 22,
-                    ),
-                  ),
-                  if (widget.label != null) ...[
-                    const SizedBox(width: 8),
-                    Text(
-                      widget.label!,
-                      style: const TextStyle(fontWeight: FontWeight.w700),
-                    ),
-                  ],
-                ],
-              ),
+  Widget build(BuildContext context) => _Pressable(
+    onTap: onPressed,
+    builder: (hot, _) => ClipRSuperellipse(
+      borderRadius: BorderRadius.circular(Radii.md),
+      child: BackdropFilter(
+        filter: ImageFilter.blur(sigmaX: 24, sigmaY: 24),
+        child: AnimatedContainer(
+          duration: Motion.fast,
+          height: 46,
+          padding: EdgeInsets.symmetric(horizontal: label == null ? 11 : 18),
+          decoration: ShapeDecoration(
+            color: Colors.white.withValues(alpha: hot ? 0.2 : 0.12),
+            shape: RoundedSuperellipseBorder(
+              borderRadius: BorderRadius.circular(Radii.md),
+              side: const BorderSide(color: Color(0x1AFFFFFF), width: 0.8),
             ),
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              AnimatedSwitcher(
+                duration: Motion.base,
+                switchInCurve: Motion.emphasized,
+                transitionBuilder: (c, a) => FadeTransition(
+                  opacity: a,
+                  child: ScaleTransition(
+                    scale: Tween(begin: 0.7, end: 1.0).animate(a),
+                    child: c,
+                  ),
+                ),
+                child: Icon(
+                  icon,
+                  key: ValueKey(icon),
+                  color: active ? AppColors.violet : Colors.white,
+                  size: 22,
+                ),
+              ),
+              if (label != null) ...[
+                const SizedBox(width: 8),
+                Text(
+                  label!,
+                  style: const TextStyle(
+                    fontWeight: FontWeight.w600,
+                    fontSize: 15,
+                    letterSpacing: -0.2,
+                    color: Colors.white,
+                  ),
+                ),
+              ],
+            ],
           ),
         ),
       ),
-    );
-  }
+    ),
+  );
 }
 
 class ErrorView extends StatelessWidget {
@@ -357,15 +416,15 @@ class ErrorView extends StatelessWidget {
         mainAxisSize: MainAxisSize.min,
         children: [
           const Icon(
-            Icons.cloud_off_rounded,
-            size: 48,
-            color: AppColors.textDim,
+            Icons.wifi_off_rounded,
+            size: 40,
+            color: AppColors.textFaint,
           ),
-          const SizedBox(height: 12),
+          const SizedBox(height: Space.x3),
           Text(
             _friendly(error),
             textAlign: TextAlign.center,
-            style: const TextStyle(color: AppColors.textDim),
+            style: AppText.callout.copyWith(color: AppColors.textDim),
           ),
           if (onRetry != null) ...[
             const SizedBox(height: 12),

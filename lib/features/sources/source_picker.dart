@@ -131,7 +131,6 @@ class _SourcePanelState extends ConsumerState<_SourcePanel> {
   @override
   Widget build(BuildContext context) {
     final state = ref.watch(sourcesProvider(widget.request));
-    final t = Theme.of(context).textTheme;
     final visible = _sort.apply(
       state.sources.where((s) {
         if (_quality != null && s.quality != _quality) return false;
@@ -162,7 +161,7 @@ class _SourcePanelState extends ConsumerState<_SourcePanel> {
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          GradientText('Sources', style: t.headlineSmall),
+                          const Text('Sources', style: AppText.title2),
                           Text(
                             widget.request.label,
                             maxLines: 1,
@@ -331,7 +330,7 @@ class _ProviderChip extends StatelessWidget {
       ProviderState.done => const Icon(
         Icons.check_circle_rounded,
         size: 16,
-        color: Colors.greenAccent,
+        color: AppColors.green,
       ),
       ProviderState.failed => const Icon(
         Icons.error_rounded,
@@ -390,23 +389,13 @@ class _SourceTileState extends State<_SourceTile> {
         duration: const Duration(milliseconds: 180),
         decoration: BoxDecoration(
           color: Colors.white.withValues(alpha: _hot ? 0.1 : 0.05),
-          borderRadius: BorderRadius.circular(16),
+          borderRadius: BorderRadius.circular(Radii.card),
           border: Border.all(
-            color: _hot
-                ? AppColors.violet.withValues(alpha: 0.7)
-                : Colors.white.withValues(alpha: 0.06),
+            color: Colors.white.withValues(alpha: _hot ? 0.16 : 0.06),
           ),
-          boxShadow: _hot
-              ? [
-                  BoxShadow(
-                    color: AppColors.violet.withValues(alpha: 0.25),
-                    blurRadius: 18,
-                  ),
-                ]
-              : null,
         ),
         child: InkWell(
-          borderRadius: BorderRadius.circular(16),
+          borderRadius: BorderRadius.circular(Radii.card),
           onTap: widget.disabled ? null : widget.onTap,
           onHover: (v) => setState(() => _hot = v),
           onFocusChange: (v) => setState(() => _hot = v),
@@ -503,16 +492,20 @@ class _QualityBadge extends StatelessWidget {
       padding: const EdgeInsets.symmetric(vertical: 8),
       alignment: Alignment.center,
       decoration: BoxDecoration(
-        gradient: premium ? AppColors.accent : null,
-        color: premium ? null : Colors.white.withValues(alpha: 0.08),
-        borderRadius: BorderRadius.circular(10),
+        color: premium ? Colors.white : Colors.white.withValues(alpha: 0.08),
+        borderRadius: BorderRadius.circular(Radii.sm),
       ),
       child: Text(
         quality.label,
         style: TextStyle(
-          fontWeight: FontWeight.w900,
-          fontSize: 13,
-          color: quality == StreamQuality.cam ? AppColors.pink : Colors.white,
+          fontWeight: FontWeight.w700,
+          fontSize: 12,
+          letterSpacing: 0.4,
+          color: premium
+              ? Colors.black
+              : quality == StreamQuality.cam
+              ? AppColors.pink
+              : Colors.white,
         ),
       ),
     );

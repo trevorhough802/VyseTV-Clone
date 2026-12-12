@@ -2,10 +2,9 @@ import 'package:flutter_animate/flutter_animate.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../core/theme.dart';
-import 'effects.dart';
 
-/// Animated selectable pill used for filters across the app: glass when
-/// idle, accent gradient with glow when selected, lifts on hover/focus.
+/// Filter capsule. Idle: quiet translucent fill. Selected: solid white with
+/// dark label (the system's selected-segment look).
 class Pill extends StatefulWidget {
   const Pill({
     super.key,
@@ -28,70 +27,70 @@ class Pill extends StatefulWidget {
 
 class _PillState extends State<Pill> {
   bool _hot = false;
+  bool _down = false;
 
   @override
   Widget build(BuildContext context) {
     final sel = widget.selected;
-    return AnimatedScale(
-      scale: _hot ? 1.06 : 1,
-      duration: const Duration(milliseconds: 160),
-      curve: Curves.easeOutBack,
-      child: AnimatedContainer(
-        duration: const Duration(milliseconds: 260),
-        curve: Curves.easeOutCubic,
-        decoration: BoxDecoration(
-          gradient: sel ? AppColors.accent : null,
-          color: sel
-              ? null
-              : Colors.white.withValues(alpha: _hot ? 0.12 : 0.06),
-          borderRadius: BorderRadius.circular(99),
-          border: Border.all(
-            color: sel
-                ? Colors.transparent
-                : Colors.white.withValues(alpha: _hot ? 0.25 : 0.1),
-          ),
-          boxShadow: sel
-              ? [
-                  BoxShadow(
-                    color: AppColors.violet.withValues(alpha: 0.45),
-                    blurRadius: 16,
-                  ),
-                ]
-              : null,
+    final fg = sel ? Colors.black : (_hot ? Colors.white : AppColors.label);
+    return FocusableActionDetector(
+      mouseCursor: SystemMouseCursors.click,
+      onShowHoverHighlight: (v) => setState(() => _hot = v),
+      onShowFocusHighlight: (v) => setState(() => _hot = v),
+      actions: {
+        ActivateIntent: CallbackAction<ActivateIntent>(
+          onInvoke: (_) => widget.onTap?.call(),
         ),
-        child: Material(
-          type: MaterialType.transparency,
-          child: InkWell(
-            borderRadius: BorderRadius.circular(99),
-            onTap: widget.onTap,
-            onHover: (v) => setState(() => _hot = v),
-            onFocusChange: (v) => setState(() => _hot = v),
-            child: Padding(
-              padding: EdgeInsets.symmetric(
-                horizontal: widget.dense ? 12 : 16,
-                vertical: widget.dense ? 6 : 9,
-              ),
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  if (widget.icon != null) ...[
-                    Icon(widget.icon, size: widget.dense ? 14 : 16),
-                    const SizedBox(width: 6),
-                  ],
-                  Flexible(
+      },
+      child: GestureDetector(
+        onTap: widget.onTap,
+        onTapDown: (_) => setState(() => _down = true),
+        onTapUp: (_) => setState(() => _down = false),
+        onTapCancel: () => setState(() => _down = false),
+        child: AnimatedScale(
+          scale: _down ? 0.95 : 1,
+          duration: Motion.fast,
+          curve: Motion.emphasized,
+          child: AnimatedContainer(
+            duration: Motion.base,
+            curve: Motion.emphasized,
+            height: widget.dense ? 28 : 34,
+            padding: EdgeInsets.symmetric(horizontal: widget.dense ? 11 : 14),
+            decoration: BoxDecoration(
+              color: sel
+                  ? Colors.white
+                  : Colors.white.withValues(alpha: _hot ? 0.14 : 0.08),
+              borderRadius: BorderRadius.circular(99),
+            ),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                if (widget.icon != null) ...[
+                  Icon(
+                    widget.icon,
+                    size: widget.dense ? 13 : 15,
+                    color: sel ? Colors.black : AppColors.textDim,
+                  ),
+                  const SizedBox(width: 5),
+                ],
+                Flexible(
+                  child: AnimatedDefaultTextStyle(
+                    duration: Motion.base,
+                    style: TextStyle(
+                      fontFamily: 'Inter',
+                      fontSize: widget.dense ? 12 : 13,
+                      fontWeight: FontWeight.w600,
+                      letterSpacing: -0.1,
+                      color: fg,
+                    ),
                     child: Text(
                       widget.label,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                        fontSize: widget.dense ? 12 : 13.5,
-                        fontWeight: sel ? FontWeight.w800 : FontWeight.w600,
-                        color: sel || _hot ? Colors.white : Colors.white70,
-                      ),
                     ),
                   ),
-                ],
-              ),
+                ),
+              ],
             ),
           ),
         ),
@@ -100,7 +99,7 @@ class _PillState extends State<Pill> {
   }
 }
 
-/// Glass dropdown for picking a sort order (or any enum-like option).
+/// Compact menu button for choosing a sort order (or any option).
 class SortMenu<T> extends StatelessWidget {
   const SortMenu({
     super.key,
@@ -123,50 +122,66 @@ class SortMenu<T> extends StatelessWidget {
       tooltip: 'Sort',
       initialValue: value,
       onSelected: onChanged,
-      color: AppColors.surfaceHigh,
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
       position: PopupMenuPosition.under,
+      offset: const Offset(0, 6),
+      menuPadding: const EdgeInsets.symmetric(vertical: 6),
       itemBuilder: (_) => [
         for (final o in options)
           PopupMenuItem(
             value: o,
+            height: 38,
             child: Row(
               children: [
-                if (iconOf != null) ...[
-                  Icon(
-                    iconOf!(o),
-                    size: 18,
-                    color: o == value ? AppColors.cyan : Colors.white70,
-                  ),
-                  const SizedBox(width: 10),
-                ],
-                Text(
-                  labelOf(o),
-                  style: TextStyle(
-                    fontWeight: o == value ? FontWeight.w800 : FontWeight.w500,
-                    color: o == value ? AppColors.cyan : null,
+                SizedBox(
+                  width: 22,
+                  child: o == value
+                      ? const Icon(
+                          Icons.check_rounded,
+                          size: 17,
+                          color: AppColors.label,
+                        )
+                      : null,
+                ),
+                const SizedBox(width: 6),
+                Expanded(
+                  child: Text(
+                    labelOf(o),
+                    style: AppText.callout.copyWith(
+                      fontWeight: o == value ? FontWeight.w600 : FontWeight.w500,
+                    ),
                   ),
                 ),
+                if (iconOf != null)
+                  Icon(iconOf!(o), size: 17, color: AppColors.textDim),
               ],
             ),
           ),
       ],
-      child: Glass(
-        radius: 99,
-        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 9),
+      child: Container(
+        height: 34,
+        padding: const EdgeInsets.symmetric(horizontal: 12),
+        decoration: BoxDecoration(
+          color: Colors.white.withValues(alpha: 0.08),
+          borderRadius: BorderRadius.circular(99),
+        ),
         child: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
-            const Icon(Icons.swap_vert_rounded, size: 18),
+            const Icon(
+              Icons.swap_vert_rounded,
+              size: 16,
+              color: AppColors.textDim,
+            ),
             if (!context.isCompact) ...[
               const SizedBox(width: 6),
               AnimatedSwitcher(
-                duration: const Duration(milliseconds: 220),
+                duration: Motion.base,
+                switchInCurve: Motion.emphasized,
                 transitionBuilder: (c, a) => FadeTransition(
                   opacity: a,
                   child: SlideTransition(
                     position: Tween(
-                      begin: const Offset(0, 0.4),
+                      begin: const Offset(0, 0.3),
                       end: Offset.zero,
                     ).animate(a),
                     child: c,
@@ -175,14 +190,19 @@ class SortMenu<T> extends StatelessWidget {
                 child: Text(
                   labelOf(value),
                   key: ValueKey(value),
-                  style: const TextStyle(
-                    fontWeight: FontWeight.w700,
+                  style: AppText.callout.copyWith(
                     fontSize: 13,
+                    fontWeight: FontWeight.w600,
                   ),
                 ),
               ),
             ],
-            const Icon(Icons.expand_more_rounded, size: 18),
+            const SizedBox(width: 2),
+            const Icon(
+              Icons.keyboard_arrow_down_rounded,
+              size: 18,
+              color: AppColors.textDim,
+            ),
           ],
         ),
       ),
@@ -190,7 +210,7 @@ class SortMenu<T> extends StatelessWidget {
   }
 }
 
-/// Big gradient page title with an animated accent underline.
+/// Large page title with optional subtitle and trailing controls.
 class PageHeader extends StatelessWidget {
   const PageHeader({
     super.key,
@@ -204,7 +224,7 @@ class PageHeader extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final t = Theme.of(context).textTheme;
+    final big = !context.isCompact;
     return Row(
       crossAxisAlignment: CrossAxisAlignment.end,
       children: [
@@ -212,37 +232,27 @@ class PageHeader extends StatelessWidget {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              GradientText(title, style: t.displaySmall)
+              Text(
+                    title,
+                    style: AppText.largeTitle.copyWith(
+                      fontSize: big ? 40 : 32,
+                      letterSpacing: big ? -1.2 : -0.9,
+                    ),
+                  )
                   .animate()
-                  .fadeIn(duration: 500.ms)
-                  .slideX(begin: -0.08, curve: Curves.easeOutCubic)
-                  .blurXY(begin: 8, end: 0, duration: 500.ms),
-              const SizedBox(height: 6),
-              Container(
-                height: 4,
-                width: 64,
-                decoration: BoxDecoration(
-                  gradient: AppColors.accent,
-                  borderRadius: BorderRadius.circular(4),
-                ),
-              ).animate().scaleX(
-                begin: 0,
-                alignment: Alignment.centerLeft,
-                delay: 200.ms,
-                duration: 500.ms,
-                curve: Curves.easeOutCubic,
-              ),
+                  .fadeIn(duration: Motion.slow, curve: Motion.emphasized)
+                  .moveY(begin: 8, end: 0, curve: Motion.emphasized),
               if (subtitle != null) ...[
-                const SizedBox(height: 10),
+                const SizedBox(height: Space.x1),
                 Text(
                   subtitle!,
-                  style: const TextStyle(color: AppColors.textDim),
-                ).animate().fadeIn(delay: 250.ms),
+                  style: AppText.callout.copyWith(color: AppColors.textDim),
+                ).animate().fadeIn(delay: 80.ms, duration: Motion.slow),
               ],
             ],
           ),
         ),
-        ?trailing,
+        if (trailing != null) ...[const SizedBox(width: Space.x4), trailing!],
       ],
     );
   }

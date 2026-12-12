@@ -317,9 +317,15 @@ class _HeroCarouselState extends ConsumerState<HeroCarousel>
               ClipRect(
                 child: _parallax(
                   AnimatedSwitcher(
-                    duration: const Duration(milliseconds: 1000),
-                    switchInCurve: Curves.easeOutCubic,
-                    switchOutCurve: Curves.easeInCubic,
+                    duration: const Duration(milliseconds: 900),
+                    switchInCurve: Motion.emphasized,
+                    switchOutCurve: Motion.exit,
+                    // Fill the hero: the default layout would let a wide
+                    // image shrink to its own aspect on tall screens.
+                    layoutBuilder: (cur, prev) => Stack(
+                      fit: StackFit.expand,
+                      children: [...prev, ?cur],
+                    ),
                     transitionBuilder: (c, a) => FadeTransition(
                       opacity: a,
                       child: ScaleTransition(
@@ -387,9 +393,9 @@ class _HeroCarouselState extends ConsumerState<HeroCarousel>
                     begin: Alignment.centerLeft,
                     end: Alignment.centerRight,
                     colors: [
-                      Color(0xF007080D),
-                      Color(0x8807080D),
-                      Color(0x1007080D),
+                      Color(0xF20A0A0D),
+                      Color(0x990A0A0D),
+                      Color(0x000A0A0D),
                     ],
                     stops: [0, 0.42, 0.75],
                   ),
@@ -400,8 +406,8 @@ class _HeroCarouselState extends ConsumerState<HeroCarousel>
                   gradient: LinearGradient(
                     begin: Alignment.bottomCenter,
                     end: Alignment.topCenter,
-                    colors: [AppColors.background, Color(0x0007080D)],
-                    stops: [0, 0.42],
+                    colors: [AppColors.background, Color(0x000A0A0D)],
+                    stops: [0, 0.5],
                   ),
                 ),
               ),
@@ -410,7 +416,7 @@ class _HeroCarouselState extends ConsumerState<HeroCarousel>
                   gradient: LinearGradient(
                     begin: Alignment.topCenter,
                     end: Alignment.bottomCenter,
-                    colors: [Color(0x9907080D), Color(0x0007080D)],
+                    colors: [Color(0x800A0A0D), Color(0x000A0A0D)],
                     stops: [0, 0.22],
                   ),
                 ),
@@ -419,12 +425,12 @@ class _HeroCarouselState extends ConsumerState<HeroCarousel>
               Positioned(
                 left: gutter,
                 right: wide ? null : gutter,
-                bottom: context.isCompact ? 44 : 72,
+                bottom: context.isCompact ? 40 : (wide ? 132 : 64),
                 child: ConstrainedBox(
-                  constraints: const BoxConstraints(maxWidth: 640),
+                  constraints: const BoxConstraints(maxWidth: 620),
                   child: AnimatedSwitcher(
-                    duration: const Duration(milliseconds: 550),
-                    switchInCurve: Curves.easeOutCubic,
+                    duration: Motion.slow,
+                    switchInCurve: Motion.emphasized,
                     transitionBuilder: (c, a) => FadeTransition(
                       opacity: a,
                       child: SlideTransition(
@@ -460,8 +466,9 @@ class _HeroCarouselState extends ConsumerState<HeroCarousel>
               ],
               // Up-next rail (desktop) or progress dots (phone).
               Positioned(
+                left: wide ? gutter : null,
                 right: gutter,
-                bottom: context.isCompact ? 16 : 30,
+                bottom: context.isCompact ? 16 : 28,
                 child: wide
                     ? _UpNextRail(
                         items: widget.items,
@@ -507,7 +514,6 @@ class _HeroCopy extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final item = details.item;
-    final t = Theme.of(context).textTheme;
     final compact = context.isCompact;
     final runtime = details.runtime;
     final meta = [
@@ -519,6 +525,7 @@ class _HeroCopy extends StatelessWidget {
         '${details.seasons.length} season${details.seasons.length == 1 ? '' : 's'}',
     ];
 
+    final ease = Motion.emphasized;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       mainAxisSize: MainAxisSize.min,
@@ -526,36 +533,14 @@ class _HeroCopy extends StatelessWidget {
         Row(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
-              decoration: BoxDecoration(
-                gradient: AppColors.accent,
-                borderRadius: BorderRadius.circular(99),
-                boxShadow: [
-                  BoxShadow(
-                    color: AppColors.violet.withValues(alpha: 0.5),
-                    blurRadius: 18,
-                  ),
-                ],
-              ),
-              child: Text(
-                '#$rank  TRENDING',
-                style: const TextStyle(
-                  fontSize: 11,
-                  letterSpacing: 1.6,
-                  fontWeight: FontWeight.w900,
-                ),
-              ),
+            Text(
+              'NO. $rank IN ${item.type == MediaType.movie ? 'MOVIES' : 'TV'} TODAY',
+              style: AppText.eyebrow.copyWith(color: AppColors.label),
             ),
-            const SizedBox(width: 10),
+            const SizedBox(width: Space.x3),
             AnimatedSwitcher(
-              duration: const Duration(milliseconds: 300),
+              duration: Motion.base,
               child: switch (trailer) {
-                _TrailerState.loading => const _Badge(
-                  key: ValueKey('l'),
-                  icon: Icons.downloading_rounded,
-                  label: 'Loading trailer',
-                ),
                 _TrailerState.playing => const _Badge(
                   key: ValueKey('p'),
                   icon: Icons.graphic_eq_rounded,
@@ -566,13 +551,13 @@ class _HeroCopy extends StatelessWidget {
               },
             ),
           ],
-        ).animate().fadeIn(duration: 400.ms).slideX(begin: -0.2),
-        const SizedBox(height: 16),
+        ).animate().fadeIn(duration: Motion.slow, curve: ease),
+        const SizedBox(height: Space.x3),
         if (item.logoUrl != null)
           ConstrainedBox(
                 constraints: BoxConstraints(
-                  maxHeight: compact ? 80 : 140,
-                  maxWidth: compact ? 260 : 440,
+                  maxHeight: compact ? 76 : 132,
+                  maxWidth: compact ? 260 : 420,
                 ),
                 child: NetImage(
                   item.logoUrl,
@@ -581,102 +566,71 @@ class _HeroCopy extends StatelessWidget {
                 ),
               )
               .animate()
-              .fadeIn(delay: 80.ms, duration: 500.ms)
-              .blurXY(begin: 10, end: 0, duration: 500.ms)
+              .fadeIn(delay: 60.ms, duration: Motion.slow, curve: ease)
+              .moveY(begin: 10, end: 0, curve: ease)
         else
           Text(
                 item.title,
                 maxLines: 2,
                 overflow: TextOverflow.ellipsis,
-                style: (compact ? t.headlineLarge : t.displayMedium)?.copyWith(
-                  height: 1.02,
-                  fontWeight: FontWeight.w900,
-                  letterSpacing: -1,
-                  shadows: const [Shadow(blurRadius: 30, color: Colors.black)],
-                ),
+                style: compact
+                    ? AppText.largeTitle
+                    : AppText.hero.copyWith(fontSize: context.width > 1300 ? 60 : 50),
               )
               .animate()
-              .fadeIn(delay: 80.ms, duration: 500.ms)
-              .blurXY(begin: 10, end: 0, duration: 500.ms),
-        if (details.tagline != null && details.tagline!.isNotEmpty && !compact)
-          Padding(
-            padding: const EdgeInsets.only(top: 10),
-            child: Text(
-              details.tagline!,
-              style: const TextStyle(
-                color: AppColors.cyan,
-                fontStyle: FontStyle.italic,
-                fontWeight: FontWeight.w600,
-              ),
-            ),
-          ).animate().fadeIn(delay: 140.ms),
-        const SizedBox(height: 14),
+              .fadeIn(delay: 60.ms, duration: Motion.slow, curve: ease)
+              .moveY(begin: 10, end: 0, curve: ease),
+        const SizedBox(height: Space.x3),
         Wrap(
-          spacing: 10,
-          runSpacing: 6,
+          spacing: Space.x2,
+          runSpacing: Space.x1,
           crossAxisAlignment: WrapCrossAlignment.center,
           children: [
-            if (item.rating != null && item.rating! > 0)
-              RatingPill(item.rating!),
+            if (item.rating != null && item.rating! > 0) ...[
+              const Icon(Icons.star_rounded, size: 15, color: AppColors.gold),
+              Text(
+                item.rating!.toStringAsFixed(1),
+                style: AppText.callout.copyWith(fontWeight: FontWeight.w600),
+              ),
+              const Text('·', style: AppText.callout),
+            ],
             Text(
-              meta.join('  •  '),
-              style: const TextStyle(
-                color: Colors.white70,
-                fontWeight: FontWeight.w700,
+              [...meta, ...item.genres.take(compact ? 2 : 3)].join('  ·  '),
+              style: AppText.callout.copyWith(
+                color: const Color(0xCCFFFFFF),
               ),
             ),
           ],
-        ).animate().fadeIn(delay: 180.ms).slideY(begin: 0.3),
-        if (item.genres.isNotEmpty) ...[
-          const SizedBox(height: 12),
-          Wrap(
-            spacing: 8,
-            runSpacing: 8,
-            children: [
-              for (final (i, g) in item.genres.take(compact ? 3 : 4).indexed)
-                Pill(
-                      label: g,
-                      dense: true,
-                      icon: Icons.tag_rounded,
-                      onTap: () => context.openGenre(item.type, g),
-                    )
-                    .animate()
-                    .fadeIn(delay: (220 + 50 * i).ms)
-                    .scale(begin: const Offset(0.8, 0.8)),
-            ],
-          ),
-        ],
+        ).animate().fadeIn(delay: 120.ms, duration: Motion.slow, curve: ease),
         if (item.overview != null && !compact) ...[
-          const SizedBox(height: 14),
+          const SizedBox(height: Space.x3),
           Text(
             item.overview!,
-            maxLines: 3,
+            maxLines: 2,
             overflow: TextOverflow.ellipsis,
-            style: const TextStyle(color: Colors.white70, height: 1.5),
-          ).animate().fadeIn(delay: 260.ms, duration: 500.ms),
+            style: AppText.body.copyWith(color: const Color(0xB3FFFFFF)),
+          ).animate().fadeIn(delay: 160.ms, duration: Motion.slow, curve: ease),
         ],
-        const SizedBox(height: 22),
+        const SizedBox(height: Space.x5),
         Wrap(
-              spacing: 12,
-              runSpacing: 12,
+              spacing: Space.x3,
+              runSpacing: Space.x3,
+              crossAxisAlignment: WrapCrossAlignment.center,
               children: [
                 GlowButton(
-                  label: compact ? 'Watch' : 'Watch now',
+                  label: compact ? 'Watch' : 'Watch Now',
                   icon: Icons.play_arrow_rounded,
                   onPressed: () => context.openTitle(item),
                 ),
                 if (details.trailerYoutubeKeys.isNotEmpty)
                   GlassButton(
-                    icon: Icons.movie_filter_rounded,
+                    icon: Icons.movie_outlined,
                     label: compact ? null : 'Trailer',
                     onPressed: () =>
                         showTrailer(context, details.trailerYoutubeKeys),
                   ),
                 GlassButton(
-                  icon: saved
-                      ? Icons.bookmark_rounded
-                      : Icons.bookmark_add_outlined,
-                  label: compact ? null : (saved ? 'Saved' : 'My Library'),
+                  icon: saved ? Icons.check_rounded : Icons.add_rounded,
                   active: saved,
                   onPressed: onToggleSaved,
                 ),
@@ -686,12 +640,18 @@ class _HeroCopy extends StatelessWidget {
                         ? Icons.volume_off_rounded
                         : Icons.volume_up_rounded,
                     onPressed: onToggleMute,
-                  ).animate().fadeIn().scale(curve: Curves.easeOutBack),
+                  ).animate().fadeIn(duration: Motion.base),
+                if (!compact)
+                  for (final g in item.genres.take(2))
+                    Pill(
+                      label: g,
+                      onTap: () => context.openGenre(item.type, g),
+                    ),
               ],
             )
             .animate()
-            .fadeIn(delay: 320.ms, duration: 450.ms)
-            .slideY(begin: 0.4, curve: Curves.easeOutCubic),
+            .fadeIn(delay: 200.ms, duration: Motion.slow, curve: ease)
+            .moveY(begin: 8, end: 0, curve: ease),
       ],
     );
   }
@@ -710,7 +670,7 @@ class _Badge extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    Widget ic = Icon(icon, size: 14, color: live ? AppColors.cyan : null);
+    Widget ic = Icon(icon, size: 14, color: live ? AppColors.green : null);
     if (live) {
       ic = ic
           .animate(onPlay: (c) => c.repeat(reverse: true))
@@ -785,18 +745,28 @@ class _UpNextRail extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Row(
-      mainAxisSize: MainAxisSize.min,
-      crossAxisAlignment: CrossAxisAlignment.end,
-      children: [
-        for (var i = 0; i < items.length; i++)
-          _Thumb(
-            item: items[i].item,
-            active: i == index,
-            progress: progress,
-            onTap: () => onTap(i),
-          ).animate().fadeIn(delay: (60 * i).ms).slideY(begin: 0.5),
-      ],
+    return Align(
+      alignment: Alignment.bottomRight,
+      child: SingleChildScrollView(
+        scrollDirection: Axis.horizontal,
+        reverse: true,
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.end,
+          children: [
+            for (var i = 0; i < items.length; i++)
+              _Thumb(
+                    item: items[i].item,
+                    active: i == index,
+                    progress: progress,
+                    onTap: () => onTap(i),
+                  )
+                  .animate()
+                  .fadeIn(delay: (40 * i).ms, duration: Motion.slow)
+                  .moveY(begin: 12, end: 0, curve: Motion.emphasized),
+          ],
+        ),
+      ),
     );
   }
 }
@@ -823,7 +793,7 @@ class _ThumbState extends State<_Thumb> {
   @override
   Widget build(BuildContext context) {
     final a = widget.active;
-    final w = a ? 168.0 : (_hot ? 120.0 : 104.0);
+    final w = a ? 148.0 : (_hot ? 116.0 : 108.0);
     return MouseRegion(
       cursor: SystemMouseCursors.click,
       onEnter: (_) => setState(() => _hot = true),
@@ -831,27 +801,28 @@ class _ThumbState extends State<_Thumb> {
       child: GestureDetector(
         onTap: widget.onTap,
         child: AnimatedContainer(
-          duration: const Duration(milliseconds: 380),
-          curve: Curves.easeOutCubic,
-          margin: const EdgeInsets.only(left: 10),
+          duration: Motion.slow,
+          curve: Motion.emphasized,
+          margin: const EdgeInsets.only(left: Space.x2),
           width: w,
           height: w * 9 / 16,
           clipBehavior: Clip.antiAlias,
-          decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(12),
-            border: Border.all(
-              color: a
-                  ? Colors.white.withValues(alpha: 0.9)
-                  : Colors.white.withValues(alpha: _hot ? 0.4 : 0.12),
-              width: a ? 2 : 1,
+          decoration: ShapeDecoration(
+            shape: RoundedSuperellipseBorder(
+              borderRadius: BorderRadius.circular(Radii.md),
+              side: BorderSide(
+                color: a
+                    ? Colors.white.withValues(alpha: 0.85)
+                    : Colors.white.withValues(alpha: _hot ? 0.3 : 0.1),
+                width: a ? 1.5 : 0.8,
+              ),
             ),
-            boxShadow: [
-              if (a)
-                BoxShadow(
-                  color: AppColors.violet.withValues(alpha: 0.55),
-                  blurRadius: 22,
-                ),
-              const BoxShadow(color: Colors.black54, blurRadius: 12),
+            shadows: const [
+              BoxShadow(
+                color: Color(0x80000000),
+                blurRadius: 16,
+                offset: Offset(0, 6),
+              ),
             ],
           ),
           child: Stack(
@@ -859,8 +830,8 @@ class _ThumbState extends State<_Thumb> {
             children: [
               NetImage(widget.item.backdropUrl),
               AnimatedOpacity(
-                opacity: a || _hot ? 0 : 0.45,
-                duration: const Duration(milliseconds: 250),
+                opacity: a || _hot ? 0 : 0.5,
+                duration: Motion.base,
                 child: const ColoredBox(color: Colors.black),
               ),
               if (a)
@@ -873,7 +844,7 @@ class _ThumbState extends State<_Thumb> {
                       child: Container(
                         height: 3,
                         decoration: const BoxDecoration(
-                          gradient: AppColors.accent,
+                          color: Colors.white,
                         ),
                       ),
                     ),
@@ -923,7 +894,7 @@ class _Dots extends StatelessWidget {
                       alignment: Alignment.centerLeft,
                       widthFactor: progress.value,
                       child: const DecoratedBox(
-                        decoration: BoxDecoration(gradient: AppColors.accent),
+                        decoration: BoxDecoration(color: Colors.white),
                       ),
                     ),
                   )

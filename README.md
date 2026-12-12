@@ -112,6 +112,22 @@ base64 -w0 cinevora.jks   # macOS: base64 -i cinevora.jks
 
 Keep `cinevora.jks` somewhere safe and out of the repo.
 
+## Auto-updates
+
+Installed builds check GitHub Releases a few seconds after launch. When a
+newer `build.N` is published they download and install it on their own
+(Settings → Updates can turn this off or check by hand):
+
+- Windows: runs `Cinevora-Setup.exe` silently and relaunches; the portable
+  zip copies new files over itself after closing.
+- Linux and macOS: replace the app in place and relaunch.
+- Android: downloads the universal APK and opens the system installer. This
+  needs every release signed with the same key. For testing, releases are
+  signed with the shared key in `android/app/testing-signing.jks`; it is
+  public, so set up the signing secrets below before a production release
+  (Android will then need one manual reinstall, because the key changes).
+- iOS: opens the release page.
+
 ## Plugin repositories (fallback HTTP streams)
 
 Settings → Plugin repositories accepts repositories made for Nuvio and

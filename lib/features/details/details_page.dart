@@ -168,7 +168,6 @@ class _Header extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final t = Theme.of(context).textTheme;
     final wide = context.isWide;
     final saved = ref.watch(libraryKeysProvider).contains(item.key);
     final d = details;
@@ -186,22 +185,27 @@ class _Header extends ConsumerWidget {
     ];
 
     final poster = Container(
-      width: wide ? 240 : 130,
-      decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(18),
-        boxShadow: [
+      width: wide ? 232 : 128,
+      decoration: const ShapeDecoration(
+        shape: RoundedSuperellipseBorder(
+          borderRadius: BorderRadius.all(Radius.circular(Radii.lg)),
+        ),
+        shadows: [
           BoxShadow(
-            color: AppColors.violet.withValues(alpha: 0.35),
+            color: Color(0x80000000),
             blurRadius: 40,
-            offset: const Offset(0, 16),
+            offset: Offset(0, 14),
           ),
         ],
       ),
-      child: ClipRRect(
-        borderRadius: BorderRadius.circular(18),
+      child: ClipRSuperellipse(
+        borderRadius: BorderRadius.circular(Radii.lg),
         child: AspectRatio(aspectRatio: 2 / 3, child: NetImage(item.posterUrl)),
       ),
-    ).animate().fadeIn(duration: 500.ms).slideY(begin: 0.15);
+    )
+        .animate()
+        .fadeIn(duration: Motion.slow, curve: Motion.emphasized)
+        .moveY(begin: 16, end: 0, curve: Motion.emphasized);
 
     final info = Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -218,18 +222,15 @@ class _Header extends ConsumerWidget {
         else
           Text(
             item.title,
-            style: (wide ? t.displaySmall : t.headlineMedium)?.copyWith(
-              height: 1.05,
-            ),
+            style: wide
+                ? AppText.hero.copyWith(fontSize: 46, letterSpacing: -1.4)
+                : AppText.title1,
           ),
         if (d?.tagline != null && d!.tagline!.isNotEmpty) ...[
           const SizedBox(height: 8),
           Text(
             d.tagline!,
-            style: const TextStyle(
-              color: AppColors.cyan,
-              fontStyle: FontStyle.italic,
-            ),
+            style: AppText.callout.copyWith(color: AppColors.textDim),
           ),
         ],
         const SizedBox(height: 12),
@@ -238,14 +239,16 @@ class _Header extends ConsumerWidget {
           runSpacing: 8,
           crossAxisAlignment: WrapCrossAlignment.center,
           children: [
-            if (item.rating != null && item.rating! > 0)
-              RatingPill(item.rating!),
-            Text(
-              meta.join('  •  '),
-              style: const TextStyle(
-                color: Colors.white70,
-                fontWeight: FontWeight.w600,
+            if (item.rating != null && item.rating! > 0) ...[
+              const Icon(Icons.star_rounded, size: 15, color: AppColors.gold),
+              Text(
+                item.rating!.toStringAsFixed(1),
+                style: AppText.callout.copyWith(fontWeight: FontWeight.w600),
               ),
+            ],
+            Text(
+              meta.join('  ·  '),
+              style: AppText.callout.copyWith(color: const Color(0xCCFFFFFF)),
             ),
           ],
         ),
@@ -266,7 +269,7 @@ class _Header extends ConsumerWidget {
                     .fadeIn(delay: (200 + 40 * i).ms)
                     .scale(
                       begin: const Offset(0.85, 0.85),
-                      curve: Curves.easeOutBack,
+                      curve: Motion.emphasized,
                     ),
             ],
           ),
@@ -439,8 +442,7 @@ class _CastTileState extends State<_CastTile> {
               padding: const EdgeInsets.all(3),
               decoration: BoxDecoration(
                 shape: BoxShape.circle,
-                gradient: _hot ? AppColors.accent : null,
-                color: _hot ? null : Colors.white12,
+                color: _hot ? Colors.white : Colors.white12,
               ),
               child: ClipOval(
                 child: SizedBox(
@@ -630,7 +632,7 @@ class _EpisodeTileState extends ConsumerState<_EpisodeTile> {
                                 minHeight: 3,
                                 backgroundColor: Colors.black45,
                                 valueColor: const AlwaysStoppedAnimation(
-                                  AppColors.cyan,
+                                  Colors.white,
                                 ),
                               ),
                             ),
@@ -641,12 +643,13 @@ class _EpisodeTileState extends ConsumerState<_EpisodeTile> {
                               child: Container(
                                 padding: const EdgeInsets.all(3),
                                 decoration: const BoxDecoration(
-                                  gradient: AppColors.accent,
+                                  color: Colors.white,
                                   shape: BoxShape.circle,
                                 ),
                                 child: const Icon(
                                   Icons.check_rounded,
                                   size: 14,
+                                  color: Colors.black,
                                 ),
                               ),
                             ),

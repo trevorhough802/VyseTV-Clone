@@ -24,6 +24,7 @@ class FakeMetadata implements MetadataProvider {
     year: 2000 + i,
     rating: 7.2,
     backdropUrl: 'https://example.invalid/b$i.jpg',
+    posterUrl: 'https://example.invalid/p$i.jpg',
     genres: const ['Drama', 'Sci-Fi'],
   );
 
@@ -137,7 +138,7 @@ Future<void> settle(WidgetTester tester) async {
 Future<void> visitEverything(WidgetTester tester) async {
   appRouter.go('/home');
   await settle(tester);
-  expect(find.textContaining('TRENDING'), findsOneWidget);
+  expect(find.textContaining('IN MOVIES TODAY'), findsOneWidget);
   await tester.scrollUntilVisible(
     find.text('Continue watching'),
     200,

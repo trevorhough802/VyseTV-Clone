@@ -120,7 +120,7 @@ class _SimplePlayerControlsState extends State<SimplePlayerControls> {
                               child: SliderTheme(
                                 data: SliderTheme.of(context).copyWith(
                                   activeTrackColor: AppColors.violet,
-                                  thumbColor: AppColors.cyan,
+                                  thumbColor: Colors.white,
                                   trackHeight: 3,
                                 ),
                                 child: Slider(
