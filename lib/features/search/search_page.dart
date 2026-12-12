@@ -87,19 +87,19 @@ class _SearchPageState extends ConsumerState<SearchPage> {
                     builder: (_, child) => AnimatedContainer(
                       duration: const Duration(milliseconds: 250),
                       decoration: BoxDecoration(
-                        borderRadius: BorderRadius.circular(20),
+                        borderRadius: BorderRadius.circular(Radii.md),
                         boxShadow: [
                           if (_focus.hasFocus)
                             BoxShadow(
-                              color: AppColors.violet.withValues(alpha: 0.45),
-                              blurRadius: 30,
+                              color: AppColors.violet.withValues(alpha: 0.18),
+                              blurRadius: 20,
                             ),
                         ],
                       ),
                       child: child,
                     ),
                     child: Glass(
-                      radius: 20,
+                      radius: Radii.md,
                       child: TextField(
                         controller: _controller,
                         focusNode: _focus,
@@ -107,14 +107,16 @@ class _SearchPageState extends ConsumerState<SearchPage> {
                         onChanged: _onChanged,
                         onSubmitted: _submit,
                         textInputAction: TextInputAction.search,
-                        style: const TextStyle(fontSize: 18),
+                        style: AppText.body.copyWith(fontSize: 17),
                         decoration: InputDecoration(
                           hintText: 'Movies, shows…',
                           prefixIcon: const Icon(Icons.search_rounded),
                           fillColor: Colors.transparent,
                           contentPadding: const EdgeInsets.symmetric(
-                            vertical: 20,
+                            vertical: 16,
                           ),
+                          enabledBorder: InputBorder.none,
+                          focusedBorder: InputBorder.none,
                           suffixIcon: _controller.text.isEmpty
                               ? null
                               : IconButton(
@@ -317,11 +319,7 @@ class _Empty extends StatelessWidget {
     child: Column(
       mainAxisSize: MainAxisSize.min,
       children: [
-        ShaderMask(
-              blendMode: BlendMode.srcIn,
-              shaderCallback: (r) => AppColors.accent.createShader(r),
-              child: Icon(icon, size: 72),
-            )
+        Icon(icon, size: 52, color: AppColors.textFaint)
             .animate(onPlay: (c) => c.repeat(reverse: true))
             .moveY(
               begin: -4,
@@ -380,7 +378,7 @@ class _GenreTileState extends State<GenreTile> {
         child: AnimatedScale(
           scale: _hot ? 1.04 : 1,
           duration: const Duration(milliseconds: 200),
-          curve: Curves.easeOutBack,
+          curve: Motion.emphasized,
           child: AnimatedContainer(
             duration: const Duration(milliseconds: 250),
             clipBehavior: Clip.antiAlias,

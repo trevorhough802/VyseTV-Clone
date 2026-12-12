@@ -1,7 +1,7 @@
-import 'package:material_ui/material_ui.dart';
 import 'package:flutter_animate/flutter_animate.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import 'package:material_ui/material_ui.dart';
 
 import '../../core/settings.dart';
 import '../../core/theme.dart';
@@ -18,13 +18,19 @@ class _Dest {
 const _dests = [
   _Dest('Home', Icons.home_outlined, Icons.home_rounded),
   _Dest('Discover', Icons.explore_outlined, Icons.explore_rounded),
-  _Dest('Search', Icons.search_rounded, Icons.manage_search_rounded),
-  _Dest('Library', Icons.bookmarks_outlined, Icons.bookmarks_rounded),
-  _Dest('Settings', Icons.tune_outlined, Icons.tune_rounded),
+  _Dest('Search', Icons.search_rounded, Icons.search_rounded),
+  _Dest('Library', Icons.video_library_outlined, Icons.video_library_rounded),
+  _Dest('Settings', Icons.settings_outlined, Icons.settings_rounded),
 ];
 
-/// Wraps the five top-level tabs: glass side rail on wide screens, glass
-/// bottom bar on phones, ambient animated background behind everything.
+/// Sidebar width for the current window, 0 on phones.
+double sidebarWidth(BuildContext context) => !context.isWide
+    ? 0
+    : (context.isExpandedNav ? 236 : 84);
+
+/// The five top-level tabs: a floating material sidebar on desktop
+/// (labels when there's room, icons otherwise) and a floating tab bar on
+/// phones, over the ambient canvas.
 class AppShell extends ConsumerWidget {
   const AppShell({super.key, required this.shell});
   final StatefulNavigationShell shell;
@@ -38,179 +44,272 @@ class AppShell extends ConsumerWidget {
       settingsProvider.select((s) => s.reduceMotion),
     );
     final wide = context.isWide;
+    final side = sidebarWidth(context);
     return Scaffold(
       extendBody: true,
       body: Stack(
         children: [
           Positioned.fill(child: AmbientBackground(animate: !reduceMotion)),
-          Positioned.fill(
-            left: wide ? 92 : 0,
+          AnimatedPositioned(
+            duration: Motion.slow,
+            curve: Motion.emphasized,
+            top: 0,
+            right: 0,
+            bottom: 0,
+            left: side,
             child: _TabFade(index: shell.currentIndex, child: shell),
           ),
           Positioned(
-            right: 16,
-            bottom: wide ? 16 : 96,
-            child: SafeArea(child: const UpdateBanner()),
+            right: Space.x4,
+            bottom: wide ? Space.x4 : 100,
+            child: const SafeArea(child: UpdateBanner()),
           ),
           if (wide)
             Positioned(
-              left: 12,
-              top: 12,
-              bottom: 12,
-              child: _SideRail(index: shell.currentIndex, onTap: _go),
+              left: Space.x3,
+              top: Space.x3,
+              bottom: Space.x3,
+              child: _Sidebar(
+                index: shell.currentIndex,
+                onTap: _go,
+                expanded: context.isExpandedNav,
+              ),
             ),
         ],
       ),
       bottomNavigationBar: wide
           ? null
-          : _BottomBar(index: shell.currentIndex, onTap: _go),
+          : _TabBar(index: shell.currentIndex, onTap: _go),
     );
   }
 }
 
 class _Logo extends StatelessWidget {
-  const _Logo();
+  const _Logo({required this.expanded});
+  final bool expanded;
 
   @override
-  Widget build(BuildContext context) =>
+  Widget build(BuildContext context) => Row(
+    mainAxisSize: MainAxisSize.min,
+    children: [
       Container(
-            width: 44,
-            height: 44,
-            decoration: BoxDecoration(
-              gradient: AppColors.accent,
-              borderRadius: BorderRadius.circular(14),
-              boxShadow: [
-                BoxShadow(
-                  color: AppColors.violet.withValues(alpha: 0.5),
-                  blurRadius: 18,
-                ),
-              ],
+        width: 34,
+        height: 34,
+        decoration: ShapeDecoration(
+          gradient: AppColors.accent,
+          shape: RoundedSuperellipseBorder(
+            borderRadius: BorderRadius.circular(10),
+          ),
+          shadows: [
+            BoxShadow(
+              color: AppColors.violet.withValues(alpha: 0.35),
+              blurRadius: 14,
+              offset: const Offset(0, 4),
             ),
-            child: const Icon(Icons.play_arrow_rounded, size: 30),
-          )
-          .animate(onPlay: (c) => c.repeat(reverse: true))
-          .shimmer(duration: 2400.ms, delay: 3.seconds, color: Colors.white24);
+          ],
+        ),
+        child: const Icon(
+          Icons.play_arrow_rounded,
+          size: 24,
+          color: Colors.white,
+        ),
+      ),
+      if (expanded) ...[
+        const SizedBox(width: Space.x3),
+        const Flexible(
+          child: Text(
+            'Cinevora',
+            maxLines: 1,
+            overflow: TextOverflow.fade,
+            softWrap: false,
+            style: TextStyle(
+              fontFamily: 'InterDisplay',
+              fontSize: 19,
+              fontWeight: FontWeight.w700,
+              letterSpacing: -0.5,
+              color: AppColors.label,
+            ),
+          ),
+        ),
+      ],
+    ],
+  );
 }
 
-class _SideRail extends StatelessWidget {
-  const _SideRail({required this.index, required this.onTap});
+class _Sidebar extends StatelessWidget {
+  const _Sidebar({
+    required this.index,
+    required this.onTap,
+    required this.expanded,
+  });
   final int index;
   final ValueChanged<int> onTap;
+  final bool expanded;
+
+  static const _rowH = 40.0;
+  static const _gap = 4.0;
 
   @override
   Widget build(BuildContext context) {
+    final width = expanded ? 212.0 : 60.0;
     return Glass(
-      radius: 24,
-      opacity: 0.06,
-      child: SizedBox(
-        width: 68,
-        child: Column(
-          children: [
-            const SizedBox(height: 16),
-            const _Logo(),
-            const SizedBox(height: 28),
-            Stack(
+          radius: Radii.xl,
+          opacity: 0.02,
+          child: AnimatedContainer(
+            duration: Motion.slow,
+            curve: Motion.emphasized,
+            width: width,
+            padding: const EdgeInsets.symmetric(horizontal: Space.x2),
+            child: Column(
+              crossAxisAlignment: expanded
+                  ? CrossAxisAlignment.start
+                  : CrossAxisAlignment.center,
               children: [
-                // One indicator that glides between tabs.
-                AnimatedPositioned(
-                  duration: const Duration(milliseconds: 420),
-                  curve: Curves.easeOutBack,
-                  top: 6.0 + 64 * index,
-                  left: 8,
-                  child: Container(
-                    width: 52,
-                    height: 52,
-                    decoration: BoxDecoration(
-                      gradient: AppColors.accent,
-                      borderRadius: BorderRadius.circular(16),
-                      boxShadow: [
-                        BoxShadow(
-                          color: AppColors.violet.withValues(alpha: 0.5),
-                          blurRadius: 16,
+                const SizedBox(height: Space.x5),
+                Padding(
+                  padding: EdgeInsets.only(left: expanded ? Space.x2 : 0),
+                  child: _Logo(expanded: expanded),
+                ),
+                const SizedBox(height: Space.x8),
+                Stack(
+                  children: [
+                    // One selection capsule that glides between rows.
+                    AnimatedPositioned(
+                      duration: Motion.slow,
+                      curve: Motion.emphasized,
+                      top: (_rowH + _gap) * index,
+                      left: 0,
+                      right: 0,
+                      height: _rowH,
+                      child: DecoratedBox(
+                        decoration: ShapeDecoration(
+                          color: Colors.white.withValues(alpha: 0.12),
+                          shape: RoundedSuperellipseBorder(
+                            borderRadius: BorderRadius.circular(Radii.md),
+                          ),
                         ),
+                      ),
+                    ),
+                    Column(
+                      children: [
+                        for (var i = 0; i < _dests.length; i++)
+                          Padding(
+                            padding: const EdgeInsets.only(bottom: _gap),
+                            child: _SidebarItem(
+                              dest: _dests[i],
+                              selected: i == index,
+                              expanded: expanded,
+                              height: _rowH,
+                              onTap: () => onTap(i),
+                            ),
+                          ),
                       ],
                     ),
-                  ),
-                ),
-                Column(
-                  children: [
-                    for (var i = 0; i < _dests.length; i++)
-                      _RailItem(
-                            dest: _dests[i],
-                            selected: i == index,
-                            onTap: () => onTap(i),
-                          )
-                          .animate()
-                          .fadeIn(delay: (60 * i).ms)
-                          .slideX(begin: -0.4),
                   ],
                 ),
               ],
             ),
-          ],
-        ),
-      ),
-    ).animate().fadeIn(duration: 500.ms).slideX(begin: -0.3);
+          ),
+        )
+        .animate()
+        .fadeIn(duration: Motion.slow, curve: Motion.emphasized)
+        .moveX(begin: -12, end: 0, curve: Motion.emphasized);
   }
 }
 
-class _RailItem extends StatefulWidget {
-  const _RailItem({
+class _SidebarItem extends StatefulWidget {
+  const _SidebarItem({
     required this.dest,
     required this.selected,
+    required this.expanded,
+    required this.height,
     required this.onTap,
   });
   final _Dest dest;
   final bool selected;
+  final bool expanded;
+  final double height;
   final VoidCallback onTap;
 
   @override
-  State<_RailItem> createState() => _RailItemState();
+  State<_SidebarItem> createState() => _SidebarItemState();
 }
 
-class _RailItemState extends State<_RailItem> {
+class _SidebarItemState extends State<_SidebarItem> {
   bool _hot = false;
 
   @override
   Widget build(BuildContext context) {
     final sel = widget.selected;
-    return Tooltip(
-      message: widget.dest.label,
-      preferBelow: false,
-      waitDuration: const Duration(milliseconds: 400),
-      child: Padding(
-        padding: const EdgeInsets.symmetric(vertical: 6),
-        child: InkWell(
-          borderRadius: BorderRadius.circular(16),
-          onTap: widget.onTap,
-          onHover: (v) => setState(() => _hot = v),
-          onFocusChange: (v) => setState(() => _hot = v),
-          child: AnimatedContainer(
-            duration: const Duration(milliseconds: 260),
-            curve: Curves.easeOutCubic,
-            width: 52,
-            height: 52,
-            decoration: BoxDecoration(
-              color: Colors.white.withValues(alpha: _hot && !sel ? 0.1 : 0),
-              borderRadius: BorderRadius.circular(16),
+    final color = sel
+        ? AppColors.label
+        : (_hot ? AppColors.label : AppColors.textDim);
+    final item = FocusableActionDetector(
+      mouseCursor: SystemMouseCursors.click,
+      onShowHoverHighlight: (v) => setState(() => _hot = v),
+      onShowFocusHighlight: (v) => setState(() => _hot = v),
+      actions: {
+        ActivateIntent: CallbackAction<ActivateIntent>(
+          onInvoke: (_) => widget.onTap(),
+        ),
+      },
+      child: GestureDetector(
+        onTap: widget.onTap,
+        behavior: HitTestBehavior.opaque,
+        child: AnimatedContainer(
+          duration: Motion.fast,
+          height: widget.height,
+          padding: EdgeInsets.symmetric(
+            horizontal: widget.expanded ? Space.x3 : 0,
+          ),
+          decoration: ShapeDecoration(
+            color: _hot && !sel
+                ? Colors.white.withValues(alpha: 0.05)
+                : Colors.transparent,
+            shape: RoundedSuperellipseBorder(
+              borderRadius: BorderRadius.circular(Radii.md),
             ),
-            child: AnimatedScale(
-              scale: _hot && !sel ? 1.15 : 1,
-              duration: const Duration(milliseconds: 180),
-              child: Icon(
+          ),
+          child: Row(
+            mainAxisAlignment: widget.expanded
+                ? MainAxisAlignment.start
+                : MainAxisAlignment.center,
+            children: [
+              Icon(
                 sel ? widget.dest.activeIcon : widget.dest.icon,
-                color: sel ? Colors.white : AppColors.textDim,
+                size: 20,
+                color: sel ? AppColors.violet : color,
               ),
-            ),
+              if (widget.expanded) ...[
+                const SizedBox(width: Space.x3),
+                Expanded(
+                  child: AnimatedDefaultTextStyle(
+                    duration: Motion.fast,
+                    style: AppText.callout.copyWith(
+                      color: color,
+                      fontWeight: sel ? FontWeight.w600 : FontWeight.w500,
+                    ),
+                    child: Text(widget.dest.label),
+                  ),
+                ),
+              ],
+            ],
           ),
         ),
       ),
     );
+    return widget.expanded
+        ? item
+        : Tooltip(
+            message: widget.dest.label,
+            waitDuration: const Duration(milliseconds: 500),
+            child: item,
+          );
   }
 }
 
-/// Fades and lifts the page in whenever the tab changes, without
-/// rebuilding the tabs (their scroll positions and state survive).
+/// Cross-fades and settles the page in when the tab changes, without
+/// rebuilding tabs (scroll positions and state survive).
 class _TabFade extends StatefulWidget {
   const _TabFade({required this.index, required this.child});
   final int index;
@@ -224,10 +323,10 @@ class _TabFadeState extends State<_TabFade>
     with SingleTickerProviderStateMixin {
   late final _c = AnimationController(
     vsync: this,
-    duration: const Duration(milliseconds: 380),
+    duration: Motion.slow,
     value: 1,
   );
-  late final _curve = CurvedAnimation(parent: _c, curve: Curves.easeOutCubic);
+  late final _curve = CurvedAnimation(parent: _c, curve: Motion.emphasized);
 
   @override
   void didUpdateWidget(_TabFade old) {
@@ -247,80 +346,93 @@ class _TabFadeState extends State<_TabFade>
     animation: _curve,
     child: widget.child,
     builder: (_, child) => Opacity(
-      opacity: 0.2 + 0.8 * _curve.value,
+      opacity: _curve.value,
       child: Transform.translate(
-        offset: Offset(0, 14 * (1 - _curve.value)),
+        offset: Offset(0, 10 * (1 - _curve.value)),
         child: child,
       ),
     ),
   );
 }
 
-class _BottomBar extends StatelessWidget {
-  const _BottomBar({required this.index, required this.onTap});
+/// Floating material tab bar for phones.
+class _TabBar extends StatelessWidget {
+  const _TabBar({required this.index, required this.onTap});
   final int index;
   final ValueChanged<int> onTap;
 
   @override
   Widget build(BuildContext context) {
     return SafeArea(
-      minimum: const EdgeInsets.fromLTRB(12, 0, 12, 12),
+      minimum: const EdgeInsets.fromLTRB(Space.x4, 0, Space.x4, Space.x3),
       child: Glass(
-        radius: 26,
-        opacity: 0.1,
+        radius: 30,
+        opacity: 0.04,
         child: SizedBox(
-          height: 66,
-          child: Row(
-            children: [
-              for (var i = 0; i < _dests.length; i++)
-                Expanded(
-                  child: InkWell(
-                    borderRadius: BorderRadius.circular(20),
-                    onTap: () => onTap(i),
-                    child: Column(
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      children: [
-                        AnimatedContainer(
-                          duration: const Duration(milliseconds: 280),
-                          curve: Curves.easeOutBack,
-                          padding: EdgeInsets.symmetric(
-                            horizontal: i == index ? 18 : 8,
-                            vertical: 5,
-                          ),
-                          decoration: BoxDecoration(
-                            gradient: i == index ? AppColors.accent : null,
-                            borderRadius: BorderRadius.circular(99),
-                          ),
-                          child: Icon(
-                            i == index ? _dests[i].activeIcon : _dests[i].icon,
-                            size: 22,
-                            color: i == index
-                                ? Colors.white
-                                : AppColors.textDim,
-                          ),
-                        ),
-                        const SizedBox(height: 4),
-                        AnimatedDefaultTextStyle(
-                          duration: const Duration(milliseconds: 200),
-                          style: TextStyle(
-                            fontSize: 11,
-                            fontWeight: i == index
-                                ? FontWeight.w800
-                                : FontWeight.w500,
-                            color: i == index
-                                ? Colors.white
-                                : AppColors.textDim,
-                          ),
-                          child: Text(_dests[i].label),
-                        ),
-                      ],
+          height: 62,
+          child: LayoutBuilder(
+            builder: (context, c) {
+              final w = c.maxWidth / _dests.length;
+              return Stack(
+                children: [
+                  AnimatedPositioned(
+                    duration: Motion.slow,
+                    curve: Motion.emphasized,
+                    left: w * index + 6,
+                    top: 6,
+                    bottom: 6,
+                    width: w - 12,
+                    child: DecoratedBox(
+                      decoration: BoxDecoration(
+                        color: Colors.white.withValues(alpha: 0.12),
+                        borderRadius: BorderRadius.circular(24),
+                      ),
                     ),
                   ),
-                ),
-            ],
+                  Row(
+                    children: [
+                      for (var i = 0; i < _dests.length; i++)
+                        Expanded(
+                          child: GestureDetector(
+                            behavior: HitTestBehavior.opaque,
+                            onTap: () => onTap(i),
+                            child: Column(
+                              mainAxisAlignment: MainAxisAlignment.center,
+                              children: [
+                                Icon(
+                                  i == index
+                                      ? _dests[i].activeIcon
+                                      : _dests[i].icon,
+                                  size: 22,
+                                  color: i == index
+                                      ? AppColors.violet
+                                      : AppColors.textDim,
+                                ),
+                                const SizedBox(height: 3),
+                                AnimatedDefaultTextStyle(
+                                  duration: Motion.fast,
+                                  style: TextStyle(
+                                    fontFamily: 'Inter',
+                                    fontSize: 10.5,
+                                    fontWeight: FontWeight.w600,
+                                    color: i == index
+                                        ? AppColors.label
+                                        : AppColors.textDim,
+                                  ),
+                                  child: Text(_dests[i].label),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                    ],
+                  ),
+                ],
+              );
+            },
           ),
         ),
       ),
-    ).animate().fadeIn(duration: 400.ms).slideY(begin: 0.5);
+    ).animate().fadeIn(duration: Motion.slow).moveY(begin: 16, end: 0);
   }
 }

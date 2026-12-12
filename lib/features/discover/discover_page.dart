@@ -423,31 +423,35 @@ class TypeToggle extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    const w = 96.0;
-    return Glass(
-      radius: 99,
-      padding: const EdgeInsets.all(4),
+    const w = 92.0;
+    return Container(
+      padding: const EdgeInsets.all(3),
+      decoration: BoxDecoration(
+        color: Colors.white.withValues(alpha: 0.08),
+        borderRadius: BorderRadius.circular(10),
+      ),
       child: SizedBox(
         width: w * 2,
-        height: 40,
+        height: 30,
         child: Stack(
           children: [
             AnimatedAlign(
               alignment: value == MediaType.movie
                   ? Alignment.centerLeft
                   : Alignment.centerRight,
-              duration: const Duration(milliseconds: 380),
-              curve: Curves.easeOutBack,
+              duration: Motion.base,
+              curve: Motion.emphasized,
               child: Container(
                 width: w,
-                height: 40,
+                height: 30,
                 decoration: BoxDecoration(
-                  gradient: AppColors.accent,
-                  borderRadius: BorderRadius.circular(99),
-                  boxShadow: [
+                  color: const Color(0xFF5A5A63),
+                  borderRadius: BorderRadius.circular(8),
+                  boxShadow: const [
                     BoxShadow(
-                      color: AppColors.violet.withValues(alpha: 0.5),
-                      blurRadius: 14,
+                      color: Color(0x40000000),
+                      blurRadius: 6,
+                      offset: Offset(0, 2),
                     ),
                   ],
                 ),
@@ -458,18 +462,21 @@ class TypeToggle extends StatelessWidget {
                 for (final t in MediaType.values)
                   SizedBox(
                     width: w,
-                    child: InkWell(
-                      borderRadius: BorderRadius.circular(99),
+                    child: GestureDetector(
+                      behavior: HitTestBehavior.opaque,
                       onTap: () => onChanged(t),
-                      child: Center(
-                        child: AnimatedDefaultTextStyle(
-                          duration: const Duration(milliseconds: 200),
-                          style: TextStyle(
-                            fontWeight: FontWeight.w800,
-                            color: t == value ? Colors.white : Colors.white60,
-                          ),
+                      child: MouseRegion(
+                        cursor: SystemMouseCursors.click,
+                        child: Center(
                           child: Text(
                             t == MediaType.movie ? 'Movies' : 'Series',
+                            style: AppText.callout.copyWith(
+                              fontSize: 13,
+                              fontWeight: FontWeight.w600,
+                              color: t == value
+                                  ? AppColors.label
+                                  : AppColors.textDim,
+                            ),
                           ),
                         ),
                       ),

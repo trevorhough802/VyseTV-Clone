@@ -36,8 +36,7 @@ class _LibraryPageState extends ConsumerState<LibraryPage> {
 
   @override
   Widget build(BuildContext context) {
-    final t = Theme.of(context).textTheme;
-    final all = ref.watch(libraryProvider).value ?? const <LibraryEntry>[];
+        final all = ref.watch(libraryProvider).value ?? const <LibraryEntry>[];
     final entries = all
         .where((e) => _type == null || e.item.type == _type)
         .toList();
@@ -78,32 +77,11 @@ class _LibraryPageState extends ConsumerState<LibraryPage> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Row(
-                    crossAxisAlignment: CrossAxisAlignment.end,
-                    children: [
-                      GradientText(
-                        'Library',
-                        style: t.displaySmall,
-                      ).animate().fadeIn(duration: 500.ms).slideX(begin: -0.1),
-                      const SizedBox(width: 12),
-                      Padding(
-                        padding: const EdgeInsets.only(bottom: 8),
-                        child: AnimatedSwitcher(
-                          duration: const Duration(milliseconds: 250),
-                          transitionBuilder: (c, a) =>
-                              ScaleTransition(scale: a, child: c),
-                          child: Text(
-                            '${all.length}',
-                            key: ValueKey(all.length),
-                            style: const TextStyle(
-                              color: AppColors.textDim,
-                              fontWeight: FontWeight.w800,
-                              fontSize: 18,
-                            ),
-                          ),
-                        ),
-                      ),
-                    ],
+                  PageHeader(
+                    title: 'Library',
+                    subtitle: all.isEmpty
+                        ? null
+                        : '${all.length} saved title${all.length == 1 ? '' : 's'}',
                   ),
                   const SizedBox(height: 14),
                   Row(
@@ -147,10 +125,10 @@ class _LibraryPageState extends ConsumerState<LibraryPage> {
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  ShaderMask(
-                        blendMode: BlendMode.srcIn,
-                        shaderCallback: (r) => AppColors.accent.createShader(r),
-                        child: const Icon(Icons.bookmarks_rounded, size: 72),
+                  const Icon(
+                        Icons.video_library_outlined,
+                        size: 52,
+                        color: AppColors.textFaint,
                       )
                       .animate(onPlay: (c) => c.repeat(reverse: true))
                       .scaleXY(

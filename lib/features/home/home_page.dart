@@ -145,7 +145,7 @@ class _TmdbBanner extends StatelessWidget {
       padding: const EdgeInsets.all(16),
       child: Row(
         children: [
-          const Icon(Icons.auto_awesome_rounded, color: AppColors.cyan),
+          const Icon(Icons.auto_awesome_rounded, color: AppColors.violet),
           const SizedBox(width: 12),
           const Expanded(
             child: Text(

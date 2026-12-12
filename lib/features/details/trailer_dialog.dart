@@ -22,7 +22,7 @@ Future<void> showTrailer(BuildContext context, List<String> keys) {
         scale: Tween(
           begin: 0.92,
           end: 1.0,
-        ).animate(CurvedAnimation(parent: a, curve: Curves.easeOutBack)),
+        ).animate(CurvedAnimation(parent: a, curve: Curves.easeOutCubic)),
         child: c,
       ),
     ),

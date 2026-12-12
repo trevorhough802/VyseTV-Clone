@@ -119,12 +119,14 @@ class _ResumeCardState extends ConsumerState<_ResumeCard> {
                                 padding: const EdgeInsets.all(10),
                                 decoration: BoxDecoration(
                                   shape: BoxShape.circle,
-                                  gradient: _hot ? AppColors.accent : null,
-                                  color: _hot ? null : Colors.black45,
+                                  color: _hot
+                                      ? Colors.white
+                                      : Colors.black.withValues(alpha: 0.45),
                                 ),
-                                child: const Icon(
+                                child: Icon(
                                   Icons.play_arrow_rounded,
                                   size: 30,
+                                  color: _hot ? Colors.black : Colors.white,
                                 ),
                               ),
                             ),
@@ -135,10 +137,10 @@ class _ResumeCardState extends ConsumerState<_ResumeCard> {
                             bottom: 0,
                             child: LinearProgressIndicator(
                               value: p.fraction,
-                              minHeight: 4,
+                              minHeight: 3,
                               backgroundColor: Colors.white24,
                               valueColor: const AlwaysStoppedAnimation(
-                                AppColors.cyan,
+                                Colors.white,
                               ),
                             ),
                           ),

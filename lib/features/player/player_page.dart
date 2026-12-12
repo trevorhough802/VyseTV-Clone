@@ -413,8 +413,8 @@ class _BufferingSpinner extends StatelessWidget {
             width: 64,
             height: 64,
             child: CircularProgressIndicator(
-              strokeWidth: 4,
-              color: AppColors.cyan,
+              strokeWidth: 3,
+              color: Colors.white,
             ),
           ),
         ),
@@ -448,7 +448,7 @@ class _SeekFlash extends StatelessWidget {
                 begin: 0.7,
                 end: 1,
                 duration: 200.ms,
-                curve: Curves.easeOutBack,
+                curve: Motion.emphasized,
               )
               .fadeOut(delay: 250.ms, duration: 250.ms),
     ),
@@ -718,10 +718,7 @@ class _Overlay extends StatelessWidget {
               children: [
                 Padding(
                   padding: const EdgeInsets.fromLTRB(20, 18, 20, 8),
-                  child: GradientText(
-                    title,
-                    style: Theme.of(ctx).textTheme.titleLarge,
-                  ),
+                  child: Text(title, style: AppText.title3),
                 ),
                 if (options.isEmpty)
                   const Padding(
@@ -744,7 +741,7 @@ class _Overlay extends StatelessWidget {
                             trailing: value == selected
                                 ? const Icon(
                                     Icons.check_rounded,
-                                    color: AppColors.cyan,
+                                    color: AppColors.violet,
                                   )
                                 : null,
                             onTap: () {
@@ -800,16 +797,13 @@ class _RoundButtonState extends State<_RoundButton> {
             padding: EdgeInsets.all(widget.primary ? 18 : 12),
             decoration: BoxDecoration(
               shape: BoxShape.circle,
-              gradient: widget.primary ? AppColors.accent : null,
               color: widget.primary
-                  ? null
-                  : Colors.white.withValues(alpha: 0.1),
+                  ? Colors.white.withValues(alpha: _hot ? 1 : 0.92)
+                  : Colors.white.withValues(alpha: _hot ? 0.18 : 0.1),
               boxShadow: widget.primary
                   ? [
                       BoxShadow(
-                        color: AppColors.violet.withValues(
-                          alpha: _hot ? 0.7 : 0.4,
-                        ),
+                        color: Colors.black.withValues(alpha: 0.35),
                         blurRadius: _hot ? 30 : 18,
                       ),
                     ]
@@ -822,6 +816,7 @@ class _RoundButtonState extends State<_RoundButton> {
                 widget.icon,
                 key: ValueKey(widget.icon),
                 size: widget.size,
+                color: widget.primary ? Colors.black : Colors.white,
               ),
             ),
           ),
@@ -953,8 +948,8 @@ class _SeekBarState extends State<_SeekBar> {
                         trackHeight: _hot ? 6 : 4,
                         activeTrackColor: AppColors.violet,
                         inactiveTrackColor: Colors.white12,
-                        thumbColor: AppColors.cyan,
-                        overlayColor: AppColors.cyan.withValues(alpha: 0.2),
+                        thumbColor: Colors.white,
+                        overlayColor: Colors.white.withValues(alpha: 0.15),
                         thumbShape: RoundSliderThumbShape(
                           enabledThumbRadius: _hot || _drag != null ? 8 : 5,
                         ),

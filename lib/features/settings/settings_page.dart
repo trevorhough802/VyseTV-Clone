@@ -7,6 +7,7 @@ import '../../core/settings.dart';
 import '../../core/theme.dart';
 import '../../metadata/tmdb_client.dart';
 import '../../sources/torbox.dart';
+import '../../widgets/controls.dart';
 import '../../widgets/effects.dart';
 import '../../core/updater.dart';
 import 'addons_section.dart';
@@ -19,7 +20,6 @@ class SettingsPage extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final s = ref.watch(settingsProvider);
     final n = ref.read(settingsProvider.notifier);
-    final t = Theme.of(context).textTheme;
 
     final sections = <Widget>[
       _Section(
@@ -152,13 +152,17 @@ class SettingsPage extends ConsumerWidget {
         120,
       ),
       children: [
-        GradientText(
-          'Settings',
-          style: t.displaySmall,
-        ).animate().fadeIn(duration: 500.ms).slideX(begin: -0.1),
-        const SizedBox(height: 20),
+        const PageHeader(title: 'Settings'),
+        const SizedBox(height: Space.x8),
         for (final (i, w) in sections.indexed)
-          w.animate().fadeIn(delay: (80 * i).ms).slideY(begin: 0.1),
+          w
+              .animate()
+              .fadeIn(
+                delay: (50 * i).ms,
+                duration: Motion.slow,
+                curve: Motion.emphasized,
+              )
+              .moveY(begin: 12, end: 0, curve: Motion.emphasized),
         const SizedBox(height: 12),
         const Center(
           child: Text(
@@ -232,32 +236,64 @@ class _Section extends StatelessWidget {
   final IconData icon;
   final List<Widget> children;
 
+  static const _tints = {
+    'Metadata': Color(0xFF5E5CE6),
+    'Sources': Color(0xFFFF9F0A),
+    'Discord': Color(0xFF5865F2),
+    'Updates': Color(0xFF30D158),
+    'Plugin repositories': Color(0xFF64D2FF),
+    'Stremio addons': Color(0xFFBF5AF2),
+    'Playback and effects': Color(0xFFFF375F),
+  };
+
   @override
   Widget build(BuildContext context) => Padding(
-    padding: const EdgeInsets.only(bottom: 18),
+    padding: const EdgeInsets.only(bottom: Space.x8),
     child: ConstrainedBox(
       constraints: const BoxConstraints(maxWidth: 760),
-      child: Glass(
-        padding: const EdgeInsets.all(20),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Padding(
+            padding: const EdgeInsets.only(left: Space.x1, bottom: Space.x3),
+            child: Row(
               children: [
-                Icon(icon, color: AppColors.cyan),
-                const SizedBox(width: 10),
-                Flexible(
-                  child: Text(
-                    title,
-                    style: Theme.of(context).textTheme.titleLarge,
+                Container(
+                  width: 26,
+                  height: 26,
+                  decoration: ShapeDecoration(
+                    color: _tints[title] ?? AppColors.violet,
+                    shape: RoundedSuperellipseBorder(
+                      borderRadius: BorderRadius.circular(7),
+                    ),
                   ),
+                  child: Icon(icon, size: 16, color: Colors.white),
                 ),
+                const SizedBox(width: Space.x3),
+                Flexible(child: Text(title, style: AppText.title3)),
               ],
             ),
-            const SizedBox(height: 16),
-            ...children,
-          ],
-        ),
+          ),
+          DecoratedBox(
+            decoration: ShapeDecoration(
+              color: AppColors.surface.withValues(alpha: 0.85),
+              shape: RoundedSuperellipseBorder(
+                borderRadius: BorderRadius.circular(Radii.lg),
+                side: const BorderSide(color: AppColors.hairline, width: 0.8),
+              ),
+            ),
+            child: Material(
+              type: MaterialType.transparency,
+              child: Padding(
+                padding: const EdgeInsets.all(Space.x5),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: children,
+                ),
+              ),
+            ),
+          ),
+        ],
       ),
     ),
   );
@@ -339,8 +375,8 @@ class _KeyFieldState extends State<_KeyField> {
                 if (_ok == true)
                   const Icon(
                     Icons.check_circle_rounded,
-                    color: Colors.greenAccent,
-                  ).animate().scale(curve: Curves.easeOutBack),
+                    color: AppColors.green,
+                  ).animate().scale(curve: Motion.emphasized),
                 IconButton(
                   tooltip: _obscure ? 'Show' : 'Hide',
                   icon: Icon(
@@ -367,7 +403,7 @@ class _KeyFieldState extends State<_KeyField> {
                       height: 16,
                       child: CircularProgressIndicator(strokeWidth: 2),
                     )
-                  : const Icon(Icons.save_rounded),
+                  : const Icon(Icons.check_rounded),
               label: const Text('Save'),
             ),
             if (widget.helpUrl != null)
