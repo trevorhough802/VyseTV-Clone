@@ -9,6 +9,7 @@ import '../../metadata/tmdb_client.dart';
 import '../../sources/torbox.dart';
 import '../../widgets/effects.dart';
 import 'addons_section.dart';
+import 'plugins_section.dart';
 
 class SettingsPage extends ConsumerWidget {
   const SettingsPage({super.key});
@@ -87,6 +88,11 @@ class SettingsPage extends ConsumerWidget {
             obscure: false,
           ),
         ],
+      ),
+      const _Section(
+        title: 'Plugin repositories',
+        icon: Icons.hub_rounded,
+        children: [PluginsSection()],
       ),
       const _Section(
         title: 'Stremio addons',

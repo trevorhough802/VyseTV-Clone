@@ -31,7 +31,8 @@ enum SortMode {
         out.sort((a, b) => (a.year ?? 9999).compareTo(b.year ?? 9999));
       case SortMode.title:
         out.sort(
-            (a, b) => a.title.toLowerCase().compareTo(b.title.toLowerCase()));
+          (a, b) => a.title.toLowerCase().compareTo(b.title.toLowerCase()),
+        );
     }
     return out;
   }

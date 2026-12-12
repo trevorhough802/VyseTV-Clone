@@ -257,11 +257,14 @@ class _Header extends ConsumerWidget {
             children: [
               for (final (i, g) in item.genres.toSet().indexed)
                 Pill(
-                  label: g,
-                  dense: true,
-                  icon: Icons.tag_rounded,
-                  onTap: () => context.openGenre(item.type, g),
-                ).animate().fadeIn(delay: (200 + 40 * i).ms).scale(
+                      label: g,
+                      dense: true,
+                      icon: Icons.tag_rounded,
+                      onTap: () => context.openGenre(item.type, g),
+                    )
+                    .animate()
+                    .fadeIn(delay: (200 + 40 * i).ms)
+                    .scale(
                       begin: const Offset(0.85, 0.85),
                       curve: Curves.easeOutBack,
                     ),

@@ -122,8 +122,10 @@ typedef GenreLookup = ({MediaType type, String name});
 
 /// Finds the provider's genre for a name shown on a title, bridging naming
 /// differences between TMDB movie/TV lists and Cinemeta.
-final genreByNameProvider =
-    FutureProvider.family<Genre, GenreLookup>((ref, a) async {
+final genreByNameProvider = FutureProvider.family<Genre, GenreLookup>((
+  ref,
+  a,
+) async {
   final list = await ref.watch(genresProvider(a.type).future);
   String norm(String s) => s.toLowerCase().replaceAll(RegExp('[^a-z]'), '');
   const aliases = {

@@ -35,6 +35,7 @@ dependencies:
   cupertino_icons: ^1.0.8
   flutter_riverpod: ^3.5.0
   dio: ^5.11.1
+  flutter_js: ^0.8.7
   go_router: ^18.2.0
   flutter_animate: ^4.5.2
   cached_network_image: ^4.1.1
@@ -72,6 +73,8 @@ flutter:
   # included with your application, so that you can use the icons in
   # the material Icons class.
   uses-material-design: true
+  assets:
+    - assets/js/
 
   # To add assets to your application, add an assets section, like this:
   # assets:

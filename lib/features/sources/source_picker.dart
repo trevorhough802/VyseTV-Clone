@@ -76,8 +76,9 @@ enum SourceSort {
       case SourceSort.size:
         out.sort((a, b) => (b.sizeBytes ?? 0).compareTo(a.sizeBytes ?? 0));
       case SourceSort.smallest:
-        out.sort((a, b) =>
-            (a.sizeBytes ?? 1 << 52).compareTo(b.sizeBytes ?? 1 << 52));
+        out.sort(
+          (a, b) => (a.sizeBytes ?? 1 << 52).compareTo(b.sizeBytes ?? 1 << 52),
+        );
       case SourceSort.seeders:
         out.sort((a, b) => (b.seeders ?? -1).compareTo(a.seeders ?? -1));
       case SourceSort.provider:
@@ -131,11 +132,13 @@ class _SourcePanelState extends ConsumerState<_SourcePanel> {
   Widget build(BuildContext context) {
     final state = ref.watch(sourcesProvider(widget.request));
     final t = Theme.of(context).textTheme;
-    final visible = _sort.apply(state.sources.where((s) {
-      if (_quality != null && s.quality != _quality) return false;
-      if (_instantOnly && !(s.cached == true || s.url != null)) return false;
-      return true;
-    }).toList());
+    final visible = _sort.apply(
+      state.sources.where((s) {
+        if (_quality != null && s.quality != _quality) return false;
+        if (_instantOnly && !(s.cached == true || s.url != null)) return false;
+        return true;
+      }).toList(),
+    );
     final radius = context.isWide
         ? BorderRadius.circular(24)
         : const BorderRadius.vertical(top: Radius.circular(28));
@@ -262,8 +265,9 @@ class _SourcePanelState extends ConsumerState<_SourcePanel> {
       return _Message(
         icon: Icons.extension_rounded,
         text:
-            'No sources set up yet.\nAdd your TorBox key or install a '
-            'Stremio addon in Settings.',
+            'No sources set up yet.\nAdd a plugin repository or a Stremio '
+            'addon in Settings. TorBox needs an addon or plugin that returns '
+            'torrents.',
         action: TextButton(
           onPressed: () {
             final router = GoRouter.of(context);

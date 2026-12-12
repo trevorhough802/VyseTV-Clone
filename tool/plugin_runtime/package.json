@@ -1,0 +1,16 @@
+{
+  "name": "cinevora-plugin-runtime",
+  "private": true,
+  "description": "Builds assets/js/plugin_runtime.js: the libraries Nuvio-style provider plugins expect, bundled for QuickJS.",
+  "scripts": {
+    "build": "esbuild entry.js --bundle --format=iife --target=es2020 --minify --legal-comments=none --outfile=../../assets/js/plugin_runtime.js"
+  },
+  "devDependencies": {
+    "esbuild": "^0.25.0",
+    "cheerio-without-node-native": "0.20.2",
+    "crypto-js": "^4.2.0",
+    "core-js": "^3.40.0",
+    "base-64": "^1.0.0",
+    "buffer": "^6.0.3"
+  }
+}

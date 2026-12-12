@@ -55,10 +55,12 @@ class _LibraryPageState extends ConsumerState<LibraryPage> {
         entries.sort((a, b) => (b.item.year ?? 0).compareTo(a.item.year ?? 0));
       case _Sort.oldest:
         entries.sort(
-            (a, b) => (a.item.year ?? 9999).compareTo(b.item.year ?? 9999));
+          (a, b) => (a.item.year ?? 9999).compareTo(b.item.year ?? 9999),
+        );
       case _Sort.rating:
         entries.sort(
-            (a, b) => (b.item.rating ?? 0).compareTo(a.item.rating ?? 0));
+          (a, b) => (b.item.rating ?? 0).compareTo(a.item.rating ?? 0),
+        );
     }
 
     return CustomScrollView(

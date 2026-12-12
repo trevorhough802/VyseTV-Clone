@@ -145,7 +145,9 @@ class TmdbClient implements MetadataProvider {
     int page = 1,
     SortMode sort = SortMode.popular,
   }) async {
-    final date = type == MediaType.movie ? 'primary_release_date' : 'first_air_date';
+    final date = type == MediaType.movie
+        ? 'primary_release_date'
+        : 'first_air_date';
     final j = await _get('/discover/${type.tmdb}', {
       'with_genres': genre.id,
       'sort_by': switch (sort) {
@@ -153,8 +155,7 @@ class TmdbClient implements MetadataProvider {
         SortMode.rating => 'vote_average.desc',
         SortMode.newest => '$date.desc',
         SortMode.oldest => '$date.asc',
-        SortMode.title =>
-          type == MediaType.movie ? 'title.asc' : 'name.asc',
+        SortMode.title => type == MediaType.movie ? 'title.asc' : 'name.asc',
       },
       'vote_count.gte': sort == SortMode.rating ? 300 : 50,
       if (sort == SortMode.newest)

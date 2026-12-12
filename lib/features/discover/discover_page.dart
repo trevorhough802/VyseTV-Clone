@@ -14,10 +14,7 @@ import '../../widgets/media_cards.dart';
 /// A browse filter: one of the built-in catalogs or a genre.
 class BrowseFilter {
   const BrowseFilter.kind(this.label, this.kind) : genre = null;
-  BrowseFilter.genre(Genre g)
-      : label = g.name,
-        genre = g,
-        kind = null;
+  BrowseFilter.genre(Genre g) : label = g.name, genre = g, kind = null;
 
   final String label;
   final CatalogKind? kind;
@@ -107,9 +104,8 @@ class BrowseGrid extends StatelessWidget {
             crossAxisSpacing: 16,
           ),
           itemCount: 18,
-          itemBuilder: (_, i) => const Skeleton(radius: 16)
-              .animate()
-              .fadeIn(delay: (30 * i).ms),
+          itemBuilder: (_, i) =>
+              const Skeleton(radius: 16).animate().fadeIn(delay: (30 * i).ms),
         ),
       );
     }
@@ -123,8 +119,10 @@ class BrowseGrid extends StatelessWidget {
       return const SliverFillRemaining(
         hasScrollBody: false,
         child: Center(
-          child: Text('Nothing here yet.',
-              style: TextStyle(color: AppColors.textDim)),
+          child: Text(
+            'Nothing here yet.',
+            style: TextStyle(color: AppColors.textDim),
+          ),
         ),
       );
     }
@@ -168,7 +166,10 @@ class _DiscoverPageState extends ConsumerState<DiscoverPage> {
   Widget build(BuildContext context) {
     ref.listen(metadataProvider, (_, _) => _restart());
     final genres = ref.watch(genresProvider(_c.type)).value ?? const [];
-    final filters = [...browseKinds, for (final g in genres) BrowseFilter.genre(g)];
+    final filters = [
+      ...browseKinds,
+      for (final g in genres) BrowseFilter.genre(g),
+    ];
 
     return ListenableBuilder(
       listenable: _c,
@@ -179,11 +180,16 @@ class _DiscoverPageState extends ConsumerState<DiscoverPage> {
             child: SafeArea(
               bottom: false,
               child: Padding(
-                padding:
-                    EdgeInsets.fromLTRB(context.gutter, 28, context.gutter, 16),
+                padding: EdgeInsets.fromLTRB(
+                  context.gutter,
+                  28,
+                  context.gutter,
+                  16,
+                ),
                 child: PageHeader(
                   title: 'Discover',
-                  subtitle: 'Browse catalogs and genres. Tap any genre on a '
+                  subtitle:
+                      'Browse catalogs and genres. Tap any genre on a '
                       'title to jump here.',
                   trailing: context.isCompact
                       ? null
@@ -202,7 +208,12 @@ class _DiscoverPageState extends ConsumerState<DiscoverPage> {
           if (context.isCompact)
             SliverToBoxAdapter(
               child: Padding(
-                padding: EdgeInsets.fromLTRB(context.gutter, 0, context.gutter, 12),
+                padding: EdgeInsets.fromLTRB(
+                  context.gutter,
+                  0,
+                  context.gutter,
+                  12,
+                ),
                 child: TypeToggle(
                   value: _c.type,
                   onChanged: (v) {
@@ -222,7 +233,10 @@ class _DiscoverPageState extends ConsumerState<DiscoverPage> {
                     child: SizedBox(
                       height: 44,
                       child: ListView.separated(
-                        padding: EdgeInsets.only(left: context.gutter, right: 12),
+                        padding: EdgeInsets.only(
+                          left: context.gutter,
+                          right: 12,
+                        ),
                         scrollDirection: Axis.horizontal,
                         itemCount: filters.length,
                         separatorBuilder: (_, _) => const SizedBox(width: 8),
@@ -330,7 +344,11 @@ class _GenrePageState extends ConsumerState<GenrePage> {
                     bottom: false,
                     child: Padding(
                       padding: EdgeInsets.fromLTRB(
-                          context.gutter, 76, context.gutter, 16),
+                        context.gutter,
+                        76,
+                        context.gutter,
+                        16,
+                      ),
                       child: PageHeader(
                         title: widget.name,
                         subtitle: 'Genre',
@@ -351,7 +369,11 @@ class _GenrePageState extends ConsumerState<GenrePage> {
                 SliverToBoxAdapter(
                   child: Padding(
                     padding: EdgeInsets.fromLTRB(
-                        context.gutter, 0, context.gutter, 16),
+                      context.gutter,
+                      0,
+                      context.gutter,
+                      16,
+                    ),
                     child: Align(
                       alignment: Alignment.centerLeft,
                       child: TypeToggle(
@@ -446,7 +468,9 @@ class TypeToggle extends StatelessWidget {
                             fontWeight: FontWeight.w800,
                             color: t == value ? Colors.white : Colors.white60,
                           ),
-                          child: Text(t == MediaType.movie ? 'Movies' : 'Series'),
+                          child: Text(
+                            t == MediaType.movie ? 'Movies' : 'Series',
+                          ),
                         ),
                       ),
                     ),
@@ -461,7 +485,6 @@ class TypeToggle extends StatelessWidget {
 }
 
 extension GenreNav on BuildContext {
-  void openGenre(MediaType type, String name) => push(
-        '/genre/${type.stremio}/${Uri.encodeComponent(name)}',
-      );
+  void openGenre(MediaType type, String name) =>
+      push('/genre/${type.stremio}/${Uri.encodeComponent(name)}');
 }

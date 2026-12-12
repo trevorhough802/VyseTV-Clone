@@ -5,7 +5,12 @@ import 'package:youtube_explode_dart/youtube_explode_dart.dart';
 
 /// Direct stream URLs for a YouTube trailer, ready for media_kit.
 class TrailerStream {
-  const TrailerStream({required this.video, this.audio, this.width, this.height});
+  const TrailerStream({
+    required this.video,
+    this.audio,
+    this.width,
+    this.height,
+  });
 
   /// Video: adaptive video-only, an HLS playlist, or a muxed file.
   final Uri video;
@@ -15,8 +20,9 @@ class TrailerStream {
   final int? width;
   final int? height;
 
-  double get aspectRatio =>
-      (width != null && height != null && height! > 0) ? width! / height! : 16 / 9;
+  double get aspectRatio => (width != null && height != null && height! > 0)
+      ? width! / height!
+      : 16 / 9;
 }
 
 /// Resolves YouTube keys to playable streams.
@@ -58,22 +64,26 @@ class YoutubeTrailers {
   }
 
   TrailerStream? _pick(StreamManifest m) {
-    final videos = m.videoOnly
-        .where((v) =>
-            v.videoResolution.height <= maxHeight &&
-            v.container == StreamContainer.mp4)
-        .toList()
-      ..sort((a, b) {
-        int score(VideoOnlyStreamInfo v) =>
-            (v.videoCodec.startsWith('avc1') ? 100000 : 0) +
-            v.videoResolution.height;
-        return score(b).compareTo(score(a));
-      });
-    final audios = m.audioOnly
-        .where((a) => a.container == StreamContainer.mp4)
-        .toList()
-      ..sort((a, b) =>
-          b.bitrate.bitsPerSecond.compareTo(a.bitrate.bitsPerSecond));
+    final videos =
+        m.videoOnly
+            .where(
+              (v) =>
+                  v.videoResolution.height <= maxHeight &&
+                  v.container == StreamContainer.mp4,
+            )
+            .toList()
+          ..sort((a, b) {
+            int score(VideoOnlyStreamInfo v) =>
+                (v.videoCodec.startsWith('avc1') ? 100000 : 0) +
+                v.videoResolution.height;
+            return score(b).compareTo(score(a));
+          });
+    final audios =
+        m.audioOnly.where((a) => a.container == StreamContainer.mp4).toList()
+          ..sort(
+            (a, b) =>
+                b.bitrate.bitsPerSecond.compareTo(a.bitrate.bitsPerSecond),
+          );
     if (videos.isNotEmpty && audios.isNotEmpty) {
       final v = videos.first;
       return TrailerStream(
@@ -83,10 +93,15 @@ class YoutubeTrailers {
         height: v.videoResolution.height,
       );
     }
-    final hls = m.hls.whereType<HlsMuxedStreamInfo>().where(
-        (h) => h.videoResolution.height <= maxHeight).toList()
-      ..sort((a, b) =>
-          b.videoResolution.height.compareTo(a.videoResolution.height));
+    final hls =
+        m.hls
+            .whereType<HlsMuxedStreamInfo>()
+            .where((h) => h.videoResolution.height <= maxHeight)
+            .toList()
+          ..sort(
+            (a, b) =>
+                b.videoResolution.height.compareTo(a.videoResolution.height),
+          );
     if (hls.isNotEmpty) {
       final h = hls.first;
       return TrailerStream(

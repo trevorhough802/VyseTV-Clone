@@ -223,7 +223,11 @@ class _SearchPageState extends ConsumerState<SearchPage> {
 }
 
 class _Recent extends ConsumerWidget {
-  const _Recent({required this.recent, required this.type, required this.onTap});
+  const _Recent({
+    required this.recent,
+    required this.type,
+    required this.onTap,
+  });
   final List<String> recent;
   final MediaType type;
   final ValueChanged<String> onTap;
@@ -242,32 +246,33 @@ class _Recent extends ConsumerWidget {
                 padding: EdgeInsets.only(top: 80),
                 child: _Empty(
                   icon: Icons.travel_explore_rounded,
-                  text: 'Find any movie or show.\n'
+                  text:
+                      'Find any movie or show.\n'
                       'Sources come from your addons and plugins.',
                 ),
               ),
             if (recent.isNotEmpty) ...[
-            const Text(
-              'Recent',
-              style: TextStyle(
-                color: AppColors.textDim,
-                fontWeight: FontWeight.w700,
+              const Text(
+                'Recent',
+                style: TextStyle(
+                  color: AppColors.textDim,
+                  fontWeight: FontWeight.w700,
+                ),
               ),
-            ),
-            const SizedBox(height: 10),
-            Wrap(
-              spacing: 8,
-              runSpacing: 8,
-              children: [
-                for (final (i, q) in recent.indexed)
-                  ActionChip(
-                    avatar: const Icon(Icons.history_rounded, size: 16),
-                    label: Text(q),
-                    onPressed: () => onTap(q),
-                  ).animate().fadeIn(delay: (40 * i).ms).scale(),
-              ],
-            ),
-            const SizedBox(height: 28),
+              const SizedBox(height: 10),
+              Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                children: [
+                  for (final (i, q) in recent.indexed)
+                    ActionChip(
+                      avatar: const Icon(Icons.history_rounded, size: 16),
+                      label: Text(q),
+                      onPressed: () => onTap(q),
+                    ).animate().fadeIn(delay: (40 * i).ms).scale(),
+                ],
+              ),
+              const SizedBox(height: 28),
             ],
             if (genres.isNotEmpty) ...[
               Text(
@@ -334,7 +339,6 @@ class _Empty extends StatelessWidget {
     ).animate().fadeIn(duration: 500.ms),
   );
 }
-
 
 /// Colourful, hover-lifting tile for a genre.
 class GenreTile extends StatefulWidget {
