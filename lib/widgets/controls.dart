@@ -78,12 +78,16 @@ class _PillState extends State<Pill> {
                     Icon(widget.icon, size: widget.dense ? 14 : 16),
                     const SizedBox(width: 6),
                   ],
-                  Text(
-                    widget.label,
-                    style: TextStyle(
-                      fontSize: widget.dense ? 12 : 13.5,
-                      fontWeight: sel ? FontWeight.w800 : FontWeight.w600,
-                      color: sel || _hot ? Colors.white : Colors.white70,
+                  Flexible(
+                    child: Text(
+                      widget.label,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: widget.dense ? 12 : 13.5,
+                        fontWeight: sel ? FontWeight.w800 : FontWeight.w600,
+                        color: sel || _hot ? Colors.white : Colors.white70,
+                      ),
                     ),
                   ),
                 ],
@@ -129,9 +133,11 @@ class SortMenu<T> extends StatelessWidget {
             child: Row(
               children: [
                 if (iconOf != null) ...[
-                  Icon(iconOf!(o),
-                      size: 18,
-                      color: o == value ? AppColors.cyan : Colors.white70),
+                  Icon(
+                    iconOf!(o),
+                    size: 18,
+                    color: o == value ? AppColors.cyan : Colors.white70,
+                  ),
                   const SizedBox(width: 10),
                 ],
                 Text(
@@ -152,25 +158,30 @@ class SortMenu<T> extends StatelessWidget {
           mainAxisSize: MainAxisSize.min,
           children: [
             const Icon(Icons.swap_vert_rounded, size: 18),
-            const SizedBox(width: 6),
-            AnimatedSwitcher(
-              duration: const Duration(milliseconds: 220),
-              transitionBuilder: (c, a) => FadeTransition(
-                opacity: a,
-                child: SlideTransition(
-                  position: Tween(
-                    begin: const Offset(0, 0.4),
-                    end: Offset.zero,
-                  ).animate(a),
-                  child: c,
+            if (!context.isCompact) ...[
+              const SizedBox(width: 6),
+              AnimatedSwitcher(
+                duration: const Duration(milliseconds: 220),
+                transitionBuilder: (c, a) => FadeTransition(
+                  opacity: a,
+                  child: SlideTransition(
+                    position: Tween(
+                      begin: const Offset(0, 0.4),
+                      end: Offset.zero,
+                    ).animate(a),
+                    child: c,
+                  ),
+                ),
+                child: Text(
+                  labelOf(value),
+                  key: ValueKey(value),
+                  style: const TextStyle(
+                    fontWeight: FontWeight.w700,
+                    fontSize: 13,
+                  ),
                 ),
               ),
-              child: Text(
-                labelOf(value),
-                key: ValueKey(value),
-                style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 13),
-              ),
-            ),
+            ],
             const Icon(Icons.expand_more_rounded, size: 18),
           ],
         ),
@@ -181,7 +192,12 @@ class SortMenu<T> extends StatelessWidget {
 
 /// Big gradient page title with an animated accent underline.
 class PageHeader extends StatelessWidget {
-  const PageHeader({super.key, required this.title, this.subtitle, this.trailing});
+  const PageHeader({
+    super.key,
+    required this.title,
+    this.subtitle,
+    this.trailing,
+  });
   final String title;
   final String? subtitle;
   final Widget? trailing;
@@ -209,15 +225,13 @@ class PageHeader extends StatelessWidget {
                   gradient: AppColors.accent,
                   borderRadius: BorderRadius.circular(4),
                 ),
-              )
-                  .animate()
-                  .scaleX(
-                    begin: 0,
-                    alignment: Alignment.centerLeft,
-                    delay: 200.ms,
-                    duration: 500.ms,
-                    curve: Curves.easeOutCubic,
-                  ),
+              ).animate().scaleX(
+                begin: 0,
+                alignment: Alignment.centerLeft,
+                delay: 200.ms,
+                duration: 500.ms,
+                curve: Curves.easeOutCubic,
+              ),
               if (subtitle != null) ...[
                 const SizedBox(height: 10),
                 Text(
