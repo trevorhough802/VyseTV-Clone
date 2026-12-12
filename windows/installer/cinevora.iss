@@ -13,6 +13,8 @@
 #endif
 
 [Setup]
+CloseApplications=force
+RestartApplications=no
 AppId={{6F4B2C1E-8A3D-4E7B-9C21-5D0E3A9B7F42}
 AppName=Cinevora
 AppVersion={#AppVersion}
@@ -45,3 +47,5 @@ Name: "{autodesktop}\Cinevora"; Filename: "{app}\cinevora.exe"; Tasks: desktopic
 
 [Run]
 Filename: "{app}\cinevora.exe"; Description: "Launch Cinevora"; Flags: nowait postinstall skipifsilent
+; Auto-updates run this installer silently; relaunch the app afterwards.
+Filename: "{app}\cinevora.exe"; Flags: nowait; Check: WizardSilent

@@ -6,6 +6,7 @@ import 'package:go_router/go_router.dart';
 import '../../core/settings.dart';
 import '../../core/theme.dart';
 import '../../widgets/effects.dart';
+import '../../widgets/update_banner.dart';
 
 class _Dest {
   const _Dest(this.label, this.icon, this.activeIcon);
@@ -45,6 +46,11 @@ class AppShell extends ConsumerWidget {
           Positioned.fill(
             left: wide ? 92 : 0,
             child: _TabFade(index: shell.currentIndex, child: shell),
+          ),
+          Positioned(
+            right: 16,
+            bottom: wide ? 16 : 96,
+            child: SafeArea(child: const UpdateBanner()),
           ),
           if (wide)
             Positioned(

@@ -15,6 +15,7 @@ class AppSettings {
     this.reduceMotion = false,
     this.discordEnabled = true,
     this.discordClientId = '',
+    this.autoUpdate = true,
   });
 
   /// TMDB v3 API key or v4 read token. Empty means use Cinemeta.
@@ -32,6 +33,9 @@ class AppSettings {
   /// Discord application id used for Rich Presence.
   final String discordClientId;
 
+  /// Download and install new releases automatically.
+  final bool autoUpdate;
+
   bool get hasTmdb => tmdbKey.trim().isNotEmpty;
 
   AppSettings copyWith({
@@ -42,12 +46,16 @@ class AppSettings {
     bool? reduceMotion,
     bool? discordEnabled,
     String? discordClientId,
+    bool? autoUpdate,
   }) => AppSettings(
     tmdbKey: tmdbKey ?? this.tmdbKey,
     torboxKey: torboxKey ?? this.torboxKey,
     autoplayTrailers: autoplayTrailers ?? this.autoplayTrailers,
     trailerSound: trailerSound ?? this.trailerSound,
     reduceMotion: reduceMotion ?? this.reduceMotion,
+    discordEnabled: discordEnabled ?? this.discordEnabled,
+    discordClientId: discordClientId ?? this.discordClientId,
+    autoUpdate: autoUpdate ?? this.autoUpdate,
   );
 }
 
@@ -73,6 +81,7 @@ class SettingsNotifier extends Notifier<AppSettings> {
       reduceMotion: p.getBool('reduceMotion') ?? false,
       discordEnabled: p.getBool('discordEnabled') ?? true,
       discordClientId: p.getString('discordClientId') ?? _envDiscord,
+      autoUpdate: p.getBool('autoUpdate') ?? true,
     );
   }
 
@@ -104,6 +113,11 @@ class SettingsNotifier extends Notifier<AppSettings> {
   void setDiscordClientId(String v) {
     _p.setString('discordClientId', v.trim());
     state = state.copyWith(discordClientId: v.trim());
+  }
+
+  void setAutoUpdate(bool v) {
+    _p.setBool('autoUpdate', v);
+    state = state.copyWith(autoUpdate: v);
   }
 
   void setReduceMotion(bool v) {

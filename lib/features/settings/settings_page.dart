@@ -8,6 +8,7 @@ import '../../core/theme.dart';
 import '../../metadata/tmdb_client.dart';
 import '../../sources/torbox.dart';
 import '../../widgets/effects.dart';
+import '../../core/updater.dart';
 import 'addons_section.dart';
 import 'plugins_section.dart';
 
@@ -100,6 +101,23 @@ class SettingsPage extends ConsumerWidget {
         children: [AddonsSection()],
       ),
       _Section(
+        title: 'Updates',
+        icon: Icons.system_update_alt_rounded,
+        children: [
+          SwitchListTile(
+            contentPadding: EdgeInsets.zero,
+            title: const Text('Install updates automatically'),
+            subtitle: const Text(
+              'Checks GitHub Releases at launch, then downloads and installs '
+              'new versions.',
+            ),
+            value: s.autoUpdate,
+            onChanged: n.setAutoUpdate,
+          ),
+          const _UpdateRow(),
+        ],
+      ),
+      _Section(
         title: 'Playback and effects',
         icon: Icons.movie_filter_rounded,
         children: [
@@ -149,6 +167,56 @@ class SettingsPage extends ConsumerWidget {
           ),
         ),
       ],
+    );
+  }
+}
+
+class _UpdateRow extends ConsumerWidget {
+  const _UpdateRow();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final u = ref.watch(updaterProvider);
+    final n = ref.read(updaterProvider.notifier);
+    final info = u.info;
+    final status = switch (u.phase) {
+      UpdatePhase.checking => 'Checking…',
+      UpdatePhase.upToDate => 'You have the latest version.',
+      UpdatePhase.downloading => 'Downloading ${(u.progress * 100).round()}%',
+      UpdatePhase.installing => 'Installing…',
+      UpdatePhase.failed => 'Could not update: ${u.error ?? 'unknown error'}',
+      UpdatePhase.idle =>
+        info != null ? 'Build ${info.build} is available.' : '',
+    };
+    return Padding(
+      padding: const EdgeInsets.only(top: 4),
+      child: Wrap(
+        spacing: 12,
+        runSpacing: 8,
+        crossAxisAlignment: WrapCrossAlignment.center,
+        children: [
+          GlassButton(
+            icon: info != null && u.phase == UpdatePhase.idle
+                ? Icons.download_rounded
+                : Icons.refresh_rounded,
+            label: info != null && u.phase == UpdatePhase.idle
+                ? 'Install update'
+                : 'Check for updates',
+            onPressed:
+                u.phase == UpdatePhase.checking ||
+                    u.phase == UpdatePhase.downloading ||
+                    u.phase == UpdatePhase.installing
+                ? null
+                : () => info != null && u.phase == UpdatePhase.idle
+                      ? n.install(info)
+                      : n.check(),
+          ),
+          Text(
+            [?u.currentVersion, if (status.isNotEmpty) status].join('  ·  '),
+            style: const TextStyle(color: AppColors.textDim, fontSize: 13),
+          ),
+        ],
+      ),
     );
   }
 }
