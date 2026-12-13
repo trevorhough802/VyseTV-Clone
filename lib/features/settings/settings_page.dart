@@ -11,7 +11,9 @@ import '../../widgets/controls.dart';
 import '../../widgets/effects.dart';
 import '../../core/updater.dart';
 import 'addons_section.dart';
+import 'diagnostics_section.dart';
 import 'plugins_section.dart';
+import 'torznab_section.dart';
 import 'simkl_section.dart';
 
 class SettingsPage extends ConsumerWidget {
@@ -108,9 +110,23 @@ class SettingsPage extends ConsumerWidget {
         ],
       ),
       const _Section(
+        title: 'Torrent indexers',
+        icon: Icons.travel_explore_rounded,
+        children: [TorznabSection()],
+      ),
+      const _Section(
         title: 'Plugin repositories',
         icon: Icons.hub_rounded,
-        children: [PluginsSection()],
+        children: [
+          Text(
+            'Plugins are the HTTP sources: they find direct streams on the '
+            'web, so things play even when addons and TorBox find nothing. '
+            'Paste a Nuvio or VyseTV-style plugin repository URL here.',
+            style: TextStyle(color: AppColors.textDim, fontSize: 13),
+          ),
+          SizedBox(height: Space.x4),
+          PluginsSection(),
+        ],
       ),
       const _Section(
         title: 'Stremio addons',
@@ -158,6 +174,11 @@ class SettingsPage extends ConsumerWidget {
             onChanged: n.setReduceMotion,
           ),
         ],
+      ),
+      const _Section(
+        title: 'Diagnostics',
+        icon: Icons.monitor_heart_rounded,
+        children: [DiagnosticsSection()],
       ),
     ];
 
@@ -262,6 +283,8 @@ class _Section extends StatelessWidget {
     'Plugin repositories': Color(0xFF64D2FF),
     'Stremio addons': Color(0xFFBF5AF2),
     'Playback and effects': Color(0xFFFF375F),
+    'Torrent indexers': Color(0xFFFFD60A),
+    'Diagnostics': Color(0xFF8E8E93),
   };
 
   @override

@@ -9,6 +9,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:media_kit/media_kit.dart';
 import 'package:media_kit_video/media_kit_video.dart';
 
+import '../../core/diagnostics.dart';
 import '../../core/theme.dart';
 import '../../platform/discord_presence.dart';
 import '../../sources/models.dart';
@@ -41,8 +42,23 @@ class _PlayerPageState extends ConsumerState<PlayerPage> {
     configuration: PlayerConfiguration(
       title: widget.stream.request.label,
       bufferSize: 64 * 1024 * 1024,
+      logLevel: MPVLogLevel.warn,
     ),
   );
+
+  /// Browser-like user agent: some hosts and CDNs refuse mpv's default.
+  static const _userAgent =
+      'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 '
+      '(KHTML, like Gecko) Chrome/131.0 Safari/537.36';
+
+  /// mpv reports many recoverable problems as errors (a hardware decoder
+  /// falling back to software, one failed subtitle or audio track, a
+  /// dropped connection it reconnects). Those used to cover the video with
+  /// "Playback failed" even though it went on playing. Now only a stream
+  /// that never starts counts as failed.
+  final _errors = <String>[];
+  Timer? _failTimer;
+  bool _started = false;
   late final VideoController _video = VideoController(
     _player,
     configuration: const VideoControllerConfiguration(
@@ -91,8 +107,33 @@ class _PlayerPageState extends ConsumerState<PlayerPage> {
     _subs
       ..add(
         _player.stream.error.listen((e) {
-          if (mounted && _player.state.duration == Duration.zero) {
-            setState(() => _error = e);
+          _errors.add(e);
+          diag.warn('Player', e);
+          // A hard open failure: give it a moment, then report.
+          if (!_started &&
+              RegExp(
+                'Failed to open|loading failed|No such file|403|404|Forbidden',
+                caseSensitive: false,
+              ).hasMatch(e)) {
+            _failTimer?.cancel();
+            _failTimer = Timer(const Duration(seconds: 6), _checkStarted);
+          }
+        }),
+      )
+      ..add(
+        _player.stream.log.listen((l) {
+          if (l.level == 'error' || l.level == 'fatal') {
+            diag.warn('Player', '${l.prefix}: ${l.text}');
+          }
+        }),
+      )
+      ..add(
+        _player.stream.position.listen((p) {
+          if (!_started && p > Duration.zero) {
+            _started = true;
+            _failTimer?.cancel();
+            diag.log('Player', 'Playing after ${elapsed(_openWatch)}');
+            if (_error != null && mounted) setState(() => _error = null);
           }
         }),
       )
@@ -125,13 +166,51 @@ class _PlayerPageState extends ConsumerState<PlayerPage> {
           if (!b) _presence(force: true);
         }),
       );
-    _player.open(Media(widget.stream.url, httpHeaders: widget.stream.headers));
+    _open();
+    // Nothing playing after this long means the stream really failed.
+    _failTimer = Timer(const Duration(seconds: 45), _checkStarted);
     _saveTimer = Timer.periodic(const Duration(seconds: 5), (_) {
       _saveProgress();
       _presence();
     });
     _poke();
     _loadExternalSubtitles();
+  }
+
+  final _openWatch = Stopwatch();
+
+  Future<void> _open() async {
+    final headers = {...widget.stream.headers};
+    final hasUa = headers.keys.any((k) => k.toLowerCase() == 'user-agent');
+    final p = _player.platform;
+    if (p is NativePlayer) {
+      try {
+        if (!hasUa) await p.setProperty('user-agent', _userAgent);
+        await p.setProperty('network-timeout', '30');
+        // Reconnect dropped HTTP connections instead of ending playback.
+        await p.setProperty(
+          'stream-lavf-o',
+          'reconnect=1,reconnect_streamed=1,reconnect_delay_max=5',
+        );
+      } catch (e) {
+        diag.warn('Player', 'mpv options: $e');
+      }
+    }
+    final uri = Uri.tryParse(widget.stream.url);
+    diag.log(
+      'Player',
+      'Opening ${widget.stream.source.provider} stream from '
+          '${uri?.host ?? '?'}${headers.isEmpty ? '' : ' with ${headers.length} headers'}',
+    );
+    _openWatch.start();
+    await _player.open(Media(widget.stream.url, httpHeaders: headers));
+  }
+
+  void _checkStarted() {
+    if (_started || !mounted || _closed) return;
+    final why = _errors.isEmpty ? 'The stream never started.' : _errors.last;
+    diag.error('Player', 'Gave up after ${elapsed(_openWatch)}: $why');
+    setState(() => _error = why);
   }
 
   double get _percent {
@@ -336,6 +415,7 @@ class _PlayerPageState extends ConsumerState<PlayerPage> {
     _hideTimer?.cancel();
     _saveTimer?.cancel();
     _toastTimer?.cancel();
+    _failTimer?.cancel();
     for (final s in _subs) {
       s.cancel();
     }
@@ -418,7 +498,20 @@ class _PlayerPageState extends ConsumerState<PlayerPage> {
                 if (_seekFlash != null) _SeekFlash(dir: _seekFlash!),
                 _BufferingSpinner(player: _player),
                 if (_error != null)
-                  ErrorView(error: 'Playback failed: $_error'),
+                  _PlaybackFailed(
+                    reason: _error!,
+                    onOtherSource: () =>
+                        showSourcePicker(context, _request, replace: true),
+                    onRetry: () {
+                      setState(() => _error = null);
+                      _errors.clear();
+                      _failTimer = Timer(
+                        const Duration(seconds: 45),
+                        _checkStarted,
+                      );
+                      _open();
+                    },
+                  ),
                 AnimatedOpacity(
                   opacity: _controlsVisible ? 1 : 0,
                   duration: const Duration(milliseconds: 250),
@@ -1069,4 +1162,66 @@ class _SeekBarState extends State<_SeekBar> {
       },
     );
   }
+}
+
+class _PlaybackFailed extends StatelessWidget {
+  const _PlaybackFailed({
+    required this.reason,
+    required this.onOtherSource,
+    required this.onRetry,
+  });
+  final String reason;
+  final VoidCallback onOtherSource;
+  final VoidCallback onRetry;
+
+  @override
+  Widget build(BuildContext context) => ColoredBox(
+    color: Colors.black.withValues(alpha: 0.7),
+    child: Center(
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 460),
+        child: Padding(
+          padding: const EdgeInsets.all(Space.x6),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const Icon(
+                Icons.error_outline_rounded,
+                size: 44,
+                color: AppColors.textDim,
+              ),
+              const SizedBox(height: Space.x3),
+              const Text('This stream didn\'t start', style: AppText.title3),
+              const SizedBox(height: Space.x2),
+              Text(
+                reason,
+                textAlign: TextAlign.center,
+                maxLines: 4,
+                overflow: TextOverflow.ellipsis,
+                style: AppText.subhead,
+              ),
+              const SizedBox(height: Space.x5),
+              Wrap(
+                spacing: Space.x3,
+                runSpacing: Space.x3,
+                alignment: WrapAlignment.center,
+                children: [
+                  GlowButton(
+                    label: 'Try another source',
+                    icon: Icons.swap_horiz_rounded,
+                    onPressed: onOtherSource,
+                  ),
+                  GlassButton(
+                    icon: Icons.refresh_rounded,
+                    label: 'Retry',
+                    onPressed: onRetry,
+                  ),
+                ],
+              ),
+            ],
+          ),
+        ),
+      ),
+    ),
+  );
 }

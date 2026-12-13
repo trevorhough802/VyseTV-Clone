@@ -11,6 +11,7 @@ import 'package:media_kit_video/media_kit_video.dart';
 import '../../core/settings.dart';
 import '../../core/theme.dart';
 import '../../metadata/models.dart';
+import '../../metadata/trailer_playback.dart';
 import '../../metadata/youtube_trailers.dart';
 import '../../widgets/effects.dart';
 import '../../widgets/media_cards.dart';
@@ -253,11 +254,8 @@ class _HeroCarouselState extends ConsumerState<HeroCarousel>
       if (stream == null) return giveUp();
       setState(() => _aspect = stream.aspectRatio);
       final player = _ensurePlayer();
-      await player.open(Media(stream.video.toString()), play: _active);
+      await openTrailer(player, stream, play: _active);
       if (!mounted || token != _loadToken) return;
-      if (stream.audio != null) {
-        await player.setAudioTrack(AudioTrack.uri(stream.audio.toString()));
-      }
       _prefetch();
     });
   }
