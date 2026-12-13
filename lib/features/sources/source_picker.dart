@@ -168,6 +168,20 @@ class _SourcePanelState extends ConsumerState<_SourcePanel> {
                             overflow: TextOverflow.ellipsis,
                             style: const TextStyle(color: AppColors.textDim),
                           ),
+                          if (state.providers.isNotEmpty)
+                            AnimatedSwitcher(
+                              duration: Motion.base,
+                              child: Text(
+                                key: ValueKey(state.loading),
+                                state.loading
+                                    ? '${state.sources.length} found · '
+                                          '${state.providers.values.where((p) => p.state != ProviderState.loading).length}'
+                                          ' of ${state.providers.length} sources answered'
+                                    : '${state.sources.length} streams from '
+                                          '${state.providers.length} sources',
+                                style: AppText.footnote,
+                              ),
+                            ),
                         ],
                       ),
                     ),

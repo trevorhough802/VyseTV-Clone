@@ -1,3 +1,7 @@
+import 'dart:ui';
+
+import 'package:flutter/scheduler.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_animate/flutter_animate.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -5,245 +9,445 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../core/settings.dart';
 import '../../core/theme.dart';
+import '../../sync/simkl.dart';
 import '../../widgets/effects.dart';
 import '../../widgets/update_banner.dart';
+import '../search/search_page.dart';
+
+/// Branch indexes, matching the router's order.
+abstract final class Tabs {
+  static const home = 0;
+  static const discover = 1;
+  static const search = 2;
+  static const library = 3;
+  static const settings = 4;
+}
 
 class _Dest {
-  const _Dest(this.label, this.icon, this.activeIcon);
+  const _Dest(this.index, this.label, this.icon, this.activeIcon);
+  final int index;
   final String label;
   final IconData icon;
   final IconData activeIcon;
 }
 
-const _dests = [
-  _Dest('Home', Icons.home_outlined, Icons.home_rounded),
-  _Dest('Discover', Icons.explore_outlined, Icons.explore_rounded),
-  _Dest('Search', Icons.search_rounded, Icons.search_rounded),
-  _Dest('Library', Icons.video_library_outlined, Icons.video_library_rounded),
-  _Dest('Settings', Icons.settings_outlined, Icons.settings_rounded),
-];
+const _home = _Dest(Tabs.home, 'Home', Icons.home_outlined, Icons.home_rounded);
+const _discover = _Dest(
+  Tabs.discover,
+  'Discover',
+  Icons.explore_outlined,
+  Icons.explore_rounded,
+);
+const _search = _Dest(
+  Tabs.search,
+  'Search',
+  Icons.search_rounded,
+  Icons.search_rounded,
+);
+const _library = _Dest(
+  Tabs.library,
+  'Library',
+  Icons.video_library_outlined,
+  Icons.video_library_rounded,
+);
+const _settings = _Dest(
+  Tabs.settings,
+  'Settings',
+  Icons.settings_outlined,
+  Icons.settings_rounded,
+);
 
-/// Sidebar width for the current window, 0 on phones.
-double sidebarWidth(BuildContext context) =>
-    !context.isWide ? 0 : (context.isExpandedNav ? 236 : 84);
+/// Height of the desktop toolbar, which floats over page content.
+const toolbarHeight = 76.0;
 
-/// The five top-level tabs: a floating material sidebar on desktop
-/// (labels when there's room, icons otherwise) and a floating tab bar on
-/// phones, over the ambient canvas.
-class AppShell extends ConsumerWidget {
+/// Kept for pages that used to inset for the sidebar; the toolbar now
+/// floats on top, so there is no side inset.
+double sidebarWidth(BuildContext context) => 0;
+
+/// The app frame. On wide screens: a floating glass toolbar with the
+/// wordmark, a segmented tab control in the middle and an always-there
+/// search field, so search is one click (or ⌘/Ctrl+K) from every page.
+/// The bar is clear over the hero and turns to frosted glass once you
+/// scroll. On phones: a floating tab bar at the bottom.
+class AppShell extends ConsumerStatefulWidget {
   const AppShell({super.key, required this.shell});
   final StatefulNavigationShell shell;
 
+  @override
+  ConsumerState<AppShell> createState() => _AppShellState();
+}
+
+class _AppShellState extends ConsumerState<AppShell> {
+  final _scrolled = ValueNotifier(false);
+  final _searchFocus = FocusNode(debugLabel: 'toolbar search');
+
   void _go(int i) =>
-      shell.goBranch(i, initialLocation: i == shell.currentIndex);
+      widget.shell.goBranch(i, initialLocation: i == widget.shell.currentIndex);
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  void didUpdateWidget(AppShell old) {
+    super.didUpdateWidget(old);
+    if (old.shell.currentIndex != widget.shell.currentIndex) {
+      _scrolled.value = false;
+    }
+  }
+
+  @override
+  void dispose() {
+    _scrolled.dispose();
+    _searchFocus.dispose();
+    super.dispose();
+  }
+
+  bool _onScroll(ScrollNotification n) {
+    if (n.depth == 0 && n.metrics.axis == Axis.vertical) {
+      final v = n.metrics.pixels > 24;
+      if (v == _scrolled.value) return false;
+      // Notifications can arrive mid-layout; apply after the frame.
+      if (SchedulerBinding.instance.schedulerPhase ==
+          SchedulerPhase.persistentCallbacks) {
+        SchedulerBinding.instance.addPostFrameCallback((_) {
+          if (mounted) _scrolled.value = v;
+        });
+      } else {
+        _scrolled.value = v;
+      }
+    }
+    return false;
+  }
+
+  @override
+  Widget build(BuildContext context) {
     final reduceMotion = ref.watch(
       settingsProvider.select((s) => s.reduceMotion),
     );
     final wide = context.isWide;
-    final side = sidebarWidth(context);
-    return Scaffold(
-      extendBody: true,
-      body: Stack(
-        children: [
-          Positioned.fill(child: AmbientBackground(animate: !reduceMotion)),
-          AnimatedPositioned(
-            duration: Motion.slow,
-            curve: Motion.emphasized,
-            top: 0,
-            right: 0,
-            bottom: 0,
-            left: side,
-            child: _TabFade(index: shell.currentIndex, child: shell),
-          ),
-          Positioned(
-            right: Space.x4,
-            bottom: wide ? Space.x4 : 100,
-            child: const SafeArea(child: UpdateBanner()),
-          ),
-          if (wide)
-            Positioned(
-              left: Space.x3,
-              top: Space.x3,
-              bottom: Space.x3,
-              child: _Sidebar(
-                index: shell.currentIndex,
-                onTap: _go,
-                expanded: context.isExpandedNav,
+    final index = widget.shell.currentIndex;
+    final mq = MediaQuery.of(context);
+
+    Widget body = _TabFade(index: index, child: widget.shell);
+    if (wide) {
+      // Pages inset their headers by the top padding, so the toolbar never
+      // covers content; Home's hero deliberately runs underneath it.
+      body = MediaQuery(
+        data: mq.copyWith(
+          padding: mq.padding.copyWith(top: mq.padding.top + toolbarHeight),
+        ),
+        child: body,
+      );
+    }
+
+    return CallbackShortcuts(
+      bindings: {
+        const SingleActivator(LogicalKeyboardKey.keyK, control: true): () =>
+            _focusSearch(),
+        const SingleActivator(LogicalKeyboardKey.keyK, meta: true): () =>
+            _focusSearch(),
+      },
+      child: Scaffold(
+        extendBody: true,
+        body: Stack(
+          children: [
+            Positioned.fill(child: AmbientBackground(animate: !reduceMotion)),
+            Positioned.fill(
+              child: NotificationListener<ScrollNotification>(
+                onNotification: _onScroll,
+                child: body,
               ),
             ),
-        ],
+            Positioned(
+              right: Space.x4,
+              bottom: wide ? Space.x4 : 100,
+              child: const SafeArea(child: UpdateBanner()),
+            ),
+            if (wide)
+              Positioned(
+                left: 0,
+                right: 0,
+                top: 0,
+                child: ValueListenableBuilder<bool>(
+                  valueListenable: _scrolled,
+                  builder: (_, scrolled, _) => _Toolbar(
+                    index: index,
+                    scrolled: scrolled,
+                    onTap: _go,
+                    searchFocus: _searchFocus,
+                  ),
+                ),
+              ),
+          ],
+        ),
+        bottomNavigationBar: wide ? null : _TabBar(index: index, onTap: _go),
       ),
-      bottomNavigationBar: wide
-          ? null
-          : _TabBar(index: shell.currentIndex, onTap: _go),
     );
+  }
+
+  void _focusSearch() {
+    if (!context.isWide) return _go(Tabs.search);
+    _searchFocus.requestFocus();
   }
 }
 
 class _Logo extends StatelessWidget {
-  const _Logo({required this.expanded});
-  final bool expanded;
+  const _Logo();
 
   @override
   Widget build(BuildContext context) => Row(
     mainAxisSize: MainAxisSize.min,
     children: [
       Container(
-        width: 34,
-        height: 34,
+        width: 30,
+        height: 30,
         decoration: ShapeDecoration(
-          gradient: AppColors.accent,
-          shape: RoundedSuperellipseBorder(
-            borderRadius: BorderRadius.circular(10),
+          gradient: const LinearGradient(
+            begin: Alignment.topLeft,
+            end: Alignment.bottomRight,
+            colors: [Color(0xFFFFFFFF), Color(0xFFBFC3D6)],
           ),
-          shadows: [
+          shape: RoundedSuperellipseBorder(
+            borderRadius: BorderRadius.circular(9),
+          ),
+          shadows: const [
             BoxShadow(
-              color: AppColors.violet.withValues(alpha: 0.35),
-              blurRadius: 14,
-              offset: const Offset(0, 4),
+              color: Color(0x55000000),
+              blurRadius: 12,
+              offset: Offset(0, 4),
             ),
           ],
         ),
         child: const Icon(
           Icons.play_arrow_rounded,
-          size: 24,
-          color: Colors.white,
+          size: 22,
+          color: Colors.black,
         ),
       ),
-      if (expanded) ...[
-        const SizedBox(width: Space.x3),
-        const Flexible(
-          child: Text(
-            'Cinevora',
-            maxLines: 1,
-            overflow: TextOverflow.fade,
-            softWrap: false,
-            style: TextStyle(
-              fontFamily: 'InterDisplay',
-              fontSize: 19,
-              fontWeight: FontWeight.w700,
-              letterSpacing: -0.5,
-              color: AppColors.label,
-            ),
-          ),
+      const SizedBox(width: Space.x3),
+      const Text(
+        'Cinevora',
+        style: TextStyle(
+          fontFamily: 'InterDisplay',
+          fontSize: 20,
+          fontWeight: FontWeight.w700,
+          letterSpacing: -0.6,
+          color: AppColors.label,
         ),
-      ],
+      ),
     ],
   );
 }
 
-class _Sidebar extends StatelessWidget {
-  const _Sidebar({
+class _Toolbar extends StatelessWidget {
+  const _Toolbar({
     required this.index,
+    required this.scrolled,
     required this.onTap,
-    required this.expanded,
+    required this.searchFocus,
   });
-  final int index;
-  final ValueChanged<int> onTap;
-  final bool expanded;
 
-  static const _rowH = 40.0;
-  static const _gap = 4.0;
+  final int index;
+  final bool scrolled;
+  final ValueChanged<int> onTap;
+  final FocusNode searchFocus;
 
   @override
   Widget build(BuildContext context) {
-    final width = expanded ? 212.0 : 60.0;
-    return Glass(
-          radius: Radii.xl,
-          opacity: 0.02,
-          child: AnimatedContainer(
-            duration: Motion.slow,
-            curve: Motion.emphasized,
-            width: width,
-            padding: const EdgeInsets.symmetric(horizontal: Space.x2),
-            child: Column(
-              crossAxisAlignment: expanded
-                  ? CrossAxisAlignment.start
-                  : CrossAxisAlignment.center,
-              children: [
-                const SizedBox(height: Space.x5),
-                Padding(
-                  padding: EdgeInsets.only(left: expanded ? Space.x2 : 0),
-                  child: _Logo(expanded: expanded),
+    final top = MediaQuery.paddingOf(context).top;
+    final gutter = context.gutter;
+    final bar = SizedBox(
+      height: toolbarHeight + top,
+      child: Padding(
+        padding: EdgeInsets.fromLTRB(gutter, top, gutter - Space.x2, 0),
+        child: Row(
+          children: [
+            Expanded(
+              child: Align(
+                alignment: Alignment.centerLeft,
+                child: GestureDetector(
+                  onTap: () => onTap(Tabs.home),
+                  child: const MouseRegion(
+                    cursor: SystemMouseCursors.click,
+                    child: _Logo(),
+                  ),
                 ),
-                const SizedBox(height: Space.x8),
-                Stack(
-                  children: [
-                    // One selection capsule that glides between rows.
-                    AnimatedPositioned(
-                      duration: Motion.slow,
-                      curve: Motion.emphasized,
-                      top: (_rowH + _gap) * index,
-                      left: 0,
-                      right: 0,
-                      height: _rowH,
-                      child: DecoratedBox(
-                        decoration: ShapeDecoration(
-                          color: Colors.white.withValues(alpha: 0.12),
-                          shape: RoundedSuperellipseBorder(
-                            borderRadius: BorderRadius.circular(Radii.md),
-                          ),
-                        ),
+              ),
+            ),
+            _Segmented(
+              dests: const [_home, _discover, _library],
+              index: index,
+              onTap: onTap,
+            ),
+            Expanded(
+              child: Row(
+                mainAxisAlignment: MainAxisAlignment.end,
+                children: [
+                  Flexible(
+                    child: _ToolbarSearch(
+                      focus: searchFocus,
+                      onOpen: () => onTap(Tabs.search),
+                    ),
+                  ),
+                  const SizedBox(width: Space.x2),
+                  _RoundButton(
+                    icon: index == Tabs.settings
+                        ? Icons.settings_rounded
+                        : Icons.settings_outlined,
+                    selected: index == Tabs.settings,
+                    tooltip: 'Settings',
+                    onTap: () => onTap(Tabs.settings),
+                  ),
+                  const _Account(),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+
+    // Clear over the hero; frosted material once content slides under.
+    return Stack(
+      children: [
+        Positioned.fill(
+          child: IgnorePointer(
+            child: AnimatedOpacity(
+              opacity: scrolled ? 1 : 0,
+              duration: Motion.slow,
+              curve: Motion.standard,
+              child: ClipRect(
+                child: BackdropFilter(
+                  filter: ImageFilter.blur(sigmaX: 30, sigmaY: 30),
+                  child: const DecoratedBox(
+                    decoration: BoxDecoration(
+                      color: Color(0xB30A0A0D),
+                      border: Border(
+                        bottom: BorderSide(color: AppColors.hairline),
                       ),
                     ),
-                    Column(
-                      children: [
-                        for (var i = 0; i < _dests.length; i++)
-                          Padding(
-                            padding: const EdgeInsets.only(bottom: _gap),
-                            child: _SidebarItem(
-                              dest: _dests[i],
-                              selected: i == index,
-                              expanded: expanded,
-                              height: _rowH,
-                              onTap: () => onTap(i),
-                            ),
-                          ),
-                      ],
-                    ),
-                  ],
+                  ),
                 ),
-              ],
+              ),
             ),
           ),
-        )
-        .animate()
-        .fadeIn(duration: Motion.slow, curve: Motion.emphasized)
-        .moveX(begin: -12, end: 0, curve: Motion.emphasized);
+        ),
+        Positioned.fill(
+          child: IgnorePointer(
+            child: AnimatedOpacity(
+              opacity: scrolled ? 0 : 1,
+              duration: Motion.slow,
+              child: const DecoratedBox(
+                decoration: BoxDecoration(
+                  gradient: LinearGradient(
+                    begin: Alignment.topCenter,
+                    end: Alignment.bottomCenter,
+                    colors: [Color(0x99000000), Color(0x00000000)],
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+        bar,
+      ],
+    ).animate().fadeIn(duration: Motion.slow).moveY(begin: -8, end: 0);
   }
 }
 
-class _SidebarItem extends StatefulWidget {
-  const _SidebarItem({
+/// Glass capsule with a white selection pill that glides between tabs.
+class _Segmented extends StatelessWidget {
+  const _Segmented({
+    required this.dests,
+    required this.index,
+    required this.onTap,
+  });
+
+  final List<_Dest> dests;
+  final int index;
+  final ValueChanged<int> onTap;
+
+  static const _itemW = 112.0;
+  static const _h = 40.0;
+
+  @override
+  Widget build(BuildContext context) {
+    final sel = dests.indexWhere((d) => d.index == index);
+    return Glass(
+      radius: 99,
+      opacity: 0.06,
+      blur: 24,
+      child: Padding(
+        padding: const EdgeInsets.all(4),
+        child: SizedBox(
+          width: _itemW * dests.length,
+          height: _h,
+          child: Stack(
+            children: [
+              AnimatedPositioned(
+                duration: Motion.slow,
+                curve: Motion.emphasized,
+                left: _itemW * (sel < 0 ? 0 : sel),
+                top: 0,
+                bottom: 0,
+                width: _itemW,
+                child: AnimatedOpacity(
+                  opacity: sel < 0 ? 0 : 1,
+                  duration: Motion.base,
+                  child: Container(
+                    decoration: BoxDecoration(
+                      color: Colors.white,
+                      borderRadius: BorderRadius.circular(99),
+                      boxShadow: const [
+                        BoxShadow(
+                          color: Color(0x40000000),
+                          blurRadius: 10,
+                          offset: Offset(0, 3),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+              Row(
+                children: [
+                  for (final d in dests)
+                    _SegmentItem(
+                      dest: d,
+                      width: _itemW,
+                      selected: d.index == index,
+                      onTap: () => onTap(d.index),
+                    ),
+                ],
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _SegmentItem extends StatefulWidget {
+  const _SegmentItem({
     required this.dest,
+    required this.width,
     required this.selected,
-    required this.expanded,
-    required this.height,
     required this.onTap,
   });
   final _Dest dest;
+  final double width;
   final bool selected;
-  final bool expanded;
-  final double height;
   final VoidCallback onTap;
 
   @override
-  State<_SidebarItem> createState() => _SidebarItemState();
+  State<_SegmentItem> createState() => _SegmentItemState();
 }
 
-class _SidebarItemState extends State<_SidebarItem> {
+class _SegmentItemState extends State<_SegmentItem> {
   bool _hot = false;
 
   @override
   Widget build(BuildContext context) {
     final sel = widget.selected;
-    final color = sel
-        ? AppColors.label
-        : (_hot ? AppColors.label : AppColors.textDim);
-    final item = FocusableActionDetector(
+    return FocusableActionDetector(
       mouseCursor: SystemMouseCursors.click,
       onShowHoverHighlight: (v) => setState(() => _hot = v),
       onShowFocusHighlight: (v) => setState(() => _hot = v),
@@ -253,57 +457,233 @@ class _SidebarItemState extends State<_SidebarItem> {
         ),
       },
       child: GestureDetector(
-        onTap: widget.onTap,
         behavior: HitTestBehavior.opaque,
-        child: AnimatedContainer(
-          duration: Motion.fast,
-          height: widget.height,
-          padding: EdgeInsets.symmetric(
-            horizontal: widget.expanded ? Space.x3 : 0,
-          ),
-          decoration: ShapeDecoration(
-            color: _hot && !sel
-                ? Colors.white.withValues(alpha: 0.05)
-                : Colors.transparent,
-            shape: RoundedSuperellipseBorder(
-              borderRadius: BorderRadius.circular(Radii.md),
-            ),
-          ),
-          child: Row(
-            mainAxisAlignment: widget.expanded
-                ? MainAxisAlignment.start
-                : MainAxisAlignment.center,
-            children: [
-              Icon(
-                sel ? widget.dest.activeIcon : widget.dest.icon,
-                size: 20,
-                color: sel ? AppColors.violet : color,
+        onTap: widget.onTap,
+        child: SizedBox(
+          width: widget.width,
+          child: Center(
+            child: AnimatedDefaultTextStyle(
+              duration: Motion.base,
+              curve: Motion.standard,
+              style: AppText.callout.copyWith(
+                fontWeight: FontWeight.w600,
+                color: sel
+                    ? Colors.black
+                    : (_hot ? AppColors.label : const Color(0xD9FFFFFF)),
               ),
-              if (widget.expanded) ...[
-                const SizedBox(width: Space.x3),
-                Expanded(
-                  child: AnimatedDefaultTextStyle(
-                    duration: Motion.fast,
-                    style: AppText.callout.copyWith(
-                      color: color,
-                      fontWeight: sel ? FontWeight.w600 : FontWeight.w500,
-                    ),
-                    child: Text(widget.dest.label),
-                  ),
-                ),
-              ],
-            ],
+              child: Text(widget.dest.label),
+            ),
           ),
         ),
       ),
     );
-    return widget.expanded
-        ? item
-        : Tooltip(
-            message: widget.dest.label,
-            waitDuration: const Duration(milliseconds: 500),
-            child: item,
-          );
+  }
+}
+
+/// Search capsule in the toolbar. Typing searches live on the Search tab.
+class _ToolbarSearch extends ConsumerStatefulWidget {
+  const _ToolbarSearch({required this.focus, required this.onOpen});
+  final FocusNode focus;
+  final VoidCallback onOpen;
+
+  @override
+  ConsumerState<_ToolbarSearch> createState() => _ToolbarSearchState();
+}
+
+class _ToolbarSearchState extends ConsumerState<_ToolbarSearch> {
+  final _controller = TextEditingController();
+
+  @override
+  void initState() {
+    super.initState();
+    _controller.text = ref.read(searchQueryProvider);
+    widget.focus.addListener(_onFocus);
+  }
+
+  void _onFocus() {
+    if (mounted) setState(() {});
+  }
+
+  @override
+  void dispose() {
+    widget.focus.removeListener(_onFocus);
+    _controller.dispose();
+    super.dispose();
+  }
+
+  void _changed(String v) {
+    ref.read(searchQueryProvider.notifier).set(v);
+    if (v.trim().isNotEmpty) widget.onOpen();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    // Follow changes made on the Search page (recent searches, clear).
+    ref.listen(searchQueryProvider, (_, q) {
+      if (q != _controller.text) _controller.text = q;
+    });
+    final focused = widget.focus.hasFocus;
+    return AnimatedContainer(
+      duration: Motion.slow,
+      curve: Motion.emphasized,
+      width: focused ? 340 : (context.isExpandedNav ? 280 : 200),
+      height: 44,
+      child: Glass(
+        radius: 99,
+        opacity: focused ? 0.14 : 0.06,
+        blur: 24,
+        child: Row(
+          children: [
+            const SizedBox(width: Space.x4),
+            const Icon(
+              Icons.search_rounded,
+              size: 20,
+              color: AppColors.textDim,
+            ),
+            const SizedBox(width: Space.x2),
+            Expanded(
+              child: TextField(
+                controller: _controller,
+                focusNode: widget.focus,
+                onChanged: _changed,
+                onSubmitted: (v) {
+                  _changed(v);
+                  ref.read(searchQueryProvider.notifier).remember(v);
+                },
+                onTap: () {
+                  if (_controller.text.isNotEmpty) widget.onOpen();
+                },
+                textInputAction: TextInputAction.search,
+                style: AppText.callout,
+                cursorColor: AppColors.label,
+                decoration: const InputDecoration(
+                  isCollapsed: true,
+                  filled: false,
+                  hintText: 'Search movies and shows',
+                  border: InputBorder.none,
+                  enabledBorder: InputBorder.none,
+                  focusedBorder: InputBorder.none,
+                  contentPadding: EdgeInsets.symmetric(vertical: 12),
+                ),
+              ),
+            ),
+            if (_controller.text.isNotEmpty)
+              IconButton(
+                visualDensity: VisualDensity.compact,
+                iconSize: 18,
+                onPressed: () {
+                  _controller.clear();
+                  ref.read(searchQueryProvider.notifier).set('');
+                },
+                icon: const Icon(Icons.close_rounded),
+              )
+            else if (!focused && context.isExpandedNav)
+              Padding(
+                padding: const EdgeInsets.only(right: Space.x4),
+                child: Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 6,
+                    vertical: 2,
+                  ),
+                  decoration: BoxDecoration(
+                    borderRadius: BorderRadius.circular(6),
+                    border: Border.all(color: AppColors.separator),
+                  ),
+                  child: Text('Ctrl K', style: AppText.footnote),
+                ),
+              )
+            else
+              const SizedBox(width: Space.x4),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _RoundButton extends StatefulWidget {
+  const _RoundButton({
+    required this.icon,
+    required this.onTap,
+    required this.tooltip,
+    this.selected = false,
+  });
+  final IconData icon;
+  final VoidCallback onTap;
+  final String tooltip;
+  final bool selected;
+
+  @override
+  State<_RoundButton> createState() => _RoundButtonState();
+}
+
+class _RoundButtonState extends State<_RoundButton> {
+  bool _hot = false;
+
+  @override
+  Widget build(BuildContext context) => Tooltip(
+    message: widget.tooltip,
+    waitDuration: const Duration(milliseconds: 500),
+    child: MouseRegion(
+      cursor: SystemMouseCursors.click,
+      onEnter: (_) => setState(() => _hot = true),
+      onExit: (_) => setState(() => _hot = false),
+      child: GestureDetector(
+        onTap: widget.onTap,
+        child: AnimatedContainer(
+          duration: Motion.fast,
+          width: 44,
+          height: 44,
+          decoration: BoxDecoration(
+            shape: BoxShape.circle,
+            color: widget.selected
+                ? Colors.white
+                : Colors.white.withValues(alpha: _hot ? 0.16 : 0.08),
+            border: Border.all(color: const Color(0x1FFFFFFF), width: 0.8),
+          ),
+          child: Icon(
+            widget.icon,
+            size: 20,
+            color: widget.selected ? Colors.black : AppColors.label,
+          ),
+        ),
+      ),
+    ),
+  );
+}
+
+/// Simkl account chip: shown when connected.
+class _Account extends ConsumerWidget {
+  const _Account();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final s = ref.watch(simklProvider);
+    if (s == null) return const SizedBox.shrink();
+    final name = s.user ?? 'Simkl';
+    return Padding(
+      padding: const EdgeInsets.only(left: Space.x2),
+      child: Tooltip(
+        message: 'Synced with Simkl as $name',
+        child: Container(
+          width: 44,
+          height: 44,
+          alignment: Alignment.center,
+          decoration: const BoxDecoration(
+            shape: BoxShape.circle,
+            gradient: LinearGradient(
+              begin: Alignment.topLeft,
+              end: Alignment.bottomRight,
+              colors: [Color(0xFF5E5CE6), Color(0xFF0A84FF)],
+            ),
+          ),
+          child: Text(
+            name.characters.first.toUpperCase(),
+            style: AppText.headline.copyWith(fontWeight: FontWeight.w700),
+          ),
+        ),
+      ),
+    );
   }
 }
 
@@ -346,29 +726,28 @@ class _TabFadeState extends State<_TabFade>
     child: widget.child,
     builder: (_, child) => Opacity(
       opacity: _curve.value,
-      child: Transform.translate(
-        offset: Offset(0, 10 * (1 - _curve.value)),
-        child: child,
-      ),
+      child: Transform.scale(scale: 0.985 + 0.015 * _curve.value, child: child),
     ),
   );
 }
 
-/// Floating material tab bar for phones.
+/// Floating glass tab bar for phones.
 class _TabBar extends StatelessWidget {
   const _TabBar({required this.index, required this.onTap});
   final int index;
   final ValueChanged<int> onTap;
+
+  static const _dests = [_home, _discover, _search, _library, _settings];
 
   @override
   Widget build(BuildContext context) {
     return SafeArea(
       minimum: const EdgeInsets.fromLTRB(Space.x4, 0, Space.x4, Space.x3),
       child: Glass(
-        radius: 30,
-        opacity: 0.04,
+        radius: 32,
+        opacity: 0.06,
         child: SizedBox(
-          height: 62,
+          height: 64,
           child: LayoutBuilder(
             builder: (context, c) {
               final w = c.maxWidth / _dests.length;
@@ -377,48 +756,50 @@ class _TabBar extends StatelessWidget {
                   AnimatedPositioned(
                     duration: Motion.slow,
                     curve: Motion.emphasized,
-                    left: w * index + 6,
-                    top: 6,
-                    bottom: 6,
-                    width: w - 12,
+                    left: w * index + 5,
+                    top: 5,
+                    bottom: 5,
+                    width: w - 10,
                     child: DecoratedBox(
                       decoration: BoxDecoration(
-                        color: Colors.white.withValues(alpha: 0.12),
-                        borderRadius: BorderRadius.circular(24),
+                        color: Colors.white.withValues(alpha: 0.14),
+                        borderRadius: BorderRadius.circular(27),
                       ),
                     ),
                   ),
                   Row(
                     children: [
-                      for (var i = 0; i < _dests.length; i++)
+                      for (final d in _dests)
                         Expanded(
                           child: GestureDetector(
                             behavior: HitTestBehavior.opaque,
-                            onTap: () => onTap(i),
+                            onTap: () => onTap(d.index),
                             child: Column(
                               mainAxisAlignment: MainAxisAlignment.center,
                               children: [
-                                Icon(
-                                  i == index
-                                      ? _dests[i].activeIcon
-                                      : _dests[i].icon,
-                                  size: 22,
-                                  color: i == index
-                                      ? AppColors.violet
-                                      : AppColors.textDim,
+                                AnimatedScale(
+                                  scale: d.index == index ? 1.08 : 1,
+                                  duration: Motion.base,
+                                  curve: Motion.emphasized,
+                                  child: Icon(
+                                    d.index == index ? d.activeIcon : d.icon,
+                                    size: 23,
+                                    color: d.index == index
+                                        ? AppColors.label
+                                        : AppColors.textDim,
+                                  ),
                                 ),
                                 const SizedBox(height: 3),
-                                AnimatedDefaultTextStyle(
-                                  duration: Motion.fast,
+                                Text(
+                                  d.label,
                                   style: TextStyle(
                                     fontFamily: 'Inter',
                                     fontSize: 10.5,
                                     fontWeight: FontWeight.w600,
-                                    color: i == index
+                                    color: d.index == index
                                         ? AppColors.label
                                         : AppColors.textDim,
                                   ),
-                                  child: Text(_dests[i].label),
                                 ),
                               ],
                             ),

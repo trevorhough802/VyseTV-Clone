@@ -137,6 +137,12 @@ Future<void> settle(WidgetTester tester) async {
   }
 }
 
+final _vertical = find
+    .byWidgetPredicate(
+      (w) => w is Scrollable && w.axisDirection == AxisDirection.down,
+    )
+    .first;
+
 Future<void> visitEverything(WidgetTester tester) async {
   appRouter.go('/home');
   await settle(tester);
@@ -144,12 +150,12 @@ Future<void> visitEverything(WidgetTester tester) async {
   await tester.scrollUntilVisible(
     find.text('Continue watching'),
     200,
-    scrollable: find.byType(Scrollable).first,
+    scrollable: _vertical,
   );
   await tester.scrollUntilVisible(
-    find.text('Trending movies'),
+    find.text('Top 10 movies today'),
     200,
-    scrollable: find.byType(Scrollable).first,
+    scrollable: _vertical,
   );
 
   for (final path in ['/discover', '/search', '/library', '/settings']) {
@@ -160,7 +166,7 @@ Future<void> visitEverything(WidgetTester tester) async {
   await tester.scrollUntilVisible(
     find.text('Addon manifest URL'),
     300,
-    scrollable: find.byType(Scrollable).first,
+    scrollable: _vertical,
   );
 
   appRouter.go('/search');
@@ -190,12 +196,12 @@ Future<void> visitEverything(WidgetTester tester) async {
   await tester.scrollUntilVisible(
     find.text('Some Actor'),
     300,
-    scrollable: find.byType(Scrollable).first,
+    scrollable: _vertical,
   );
   await tester.scrollUntilVisible(
     find.textContaining('S01E02'),
     300,
-    scrollable: find.byType(Scrollable).first,
+    scrollable: _vertical,
   );
   expect(find.textContaining('S01E02'), findsOneWidget);
 

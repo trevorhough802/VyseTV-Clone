@@ -3,11 +3,15 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../core/theme.dart';
+import '../../metadata/metadata_repository.dart';
+import '../../sync/simkl.dart';
 import '../../widgets/media_cards.dart';
+import '../../widgets/rail.dart';
 import '../sources/source_picker.dart';
 import 'history_store.dart';
 
 /// Landscape cards with progress for unfinished movies and episodes.
+/// With Simkl connected this follows the user's Simkl playbacks.
 class ContinueWatchingRow extends ConsumerWidget {
   const ContinueWatchingRow({super.key});
 
@@ -15,156 +19,217 @@ class ContinueWatchingRow extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final items = ref.watch(continueWatchingProvider);
     if (items.isEmpty) return const SizedBox.shrink();
-    final w = context.isCompact ? 240.0 : 300.0;
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        const SectionTitle('Continue watching'),
-        SizedBox(
-          height: w * 9 / 16 + 56,
-          child: ListView.separated(
-            padding: EdgeInsets.symmetric(
-              horizontal: context.gutter,
-              vertical: 4,
-            ),
-            clipBehavior: Clip.none,
-            scrollDirection: Axis.horizontal,
-            itemCount: items.length,
-            separatorBuilder: (_, _) => const SizedBox(width: 16),
-            itemBuilder: (_, i) => _ResumeCard(progress: items[i], width: w)
-                .animate()
-                .fadeIn(delay: (50 * i.clamp(0, 8)).ms)
-                .slideX(begin: 0.12, curve: Curves.easeOutCubic),
-          ),
-        ),
-        const SizedBox(height: 18),
-      ],
+    final simkl = ref.watch(simklConnectedProvider);
+    final w = context.isCompact ? 264.0 : 340.0;
+    return Padding(
+      padding: const EdgeInsets.only(bottom: Space.x6),
+      child: Rail(
+        title: 'Continue watching',
+        trailing: simkl ? const _SyncedBadge() : null,
+        height: w * 9 / 16 + Space.x6,
+        itemCount: items.length,
+        itemBuilder: (_, i) => ResumeCard(progress: items[i], width: w)
+            .animate()
+            .fadeIn(
+              delay: (50 * i.clamp(0, 8)).ms,
+              duration: Motion.slow,
+              curve: Motion.emphasized,
+            )
+            .moveX(begin: 28, end: 0, curve: Motion.emphasized),
+      ),
     );
   }
 }
 
-class _ResumeCard extends ConsumerStatefulWidget {
-  const _ResumeCard({required this.progress, required this.width});
+class _SyncedBadge extends StatelessWidget {
+  const _SyncedBadge();
+
+  @override
+  Widget build(BuildContext context) => Row(
+    mainAxisSize: MainAxisSize.min,
+    children: [
+      const Icon(Icons.sync_rounded, size: 14, color: AppColors.textDim),
+      const SizedBox(width: 4),
+      Text('Synced with Simkl', style: AppText.footnote),
+    ],
+  );
+}
+
+/// One unfinished title: artwork, a progress capsule and what's next,
+/// all inside the card like the TV app's Up Next.
+class ResumeCard extends ConsumerStatefulWidget {
+  const ResumeCard({super.key, required this.progress, required this.width});
   final WatchProgress progress;
   final double width;
 
   @override
-  ConsumerState<_ResumeCard> createState() => _ResumeCardState();
+  ConsumerState<ResumeCard> createState() => _ResumeCardState();
 }
 
-class _ResumeCardState extends ConsumerState<_ResumeCard> {
+class _ResumeCardState extends ConsumerState<ResumeCard> {
   bool _hot = false;
+  bool _down = false;
 
   @override
   Widget build(BuildContext context) {
     final p = widget.progress;
+    var item = p.item;
+    // Simkl entries carry little artwork: borrow it from full details.
+    if (item.backdropUrl == null) {
+      final d = ref
+          .watch(detailsProvider((type: item.type, id: item.id)))
+          .value;
+      if (d != null) item = d.item;
+    }
     final left = p.duration - p.position;
-    final subtitle = [
-      if (p.season != null)
-        'S${p.season.toString().padLeft(2, '0')}E${p.episode.toString().padLeft(2, '0')}',
-      if (left.inMinutes > 0) '${left.inMinutes} min left',
+    final code = p.season != null ? 'S${p.season} E${p.episode}' : null;
+    final detail = [
+      ?code,
+      if (p.episodeTitle != null && !context.isCompact) p.episodeTitle!,
+      if (!p.isRemote && left.inMinutes > 0) '${left.inMinutes} min left',
+      if (p.isRemote) '${(p.fraction * 100).round()}% watched',
     ].join('  ·  ');
+    final radius = BorderRadius.circular(Radii.lg);
 
     return SizedBox(
       width: widget.width,
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          AnimatedScale(
-            scale: _hot ? 1.04 : 1,
-            duration: const Duration(milliseconds: 200),
+      child: FocusableActionDetector(
+        mouseCursor: SystemMouseCursors.click,
+        onShowHoverHighlight: (v) => setState(() => _hot = v),
+        onShowFocusHighlight: (v) => setState(() => _hot = v),
+        actions: {
+          ActivateIntent: CallbackAction<ActivateIntent>(
+            onInvoke: (_) => showSourcePicker(context, p.request),
+          ),
+        },
+        child: GestureDetector(
+          onTap: () => showSourcePicker(context, p.request),
+          onLongPress: () => _menu(context),
+          onSecondaryTap: () => _menu(context),
+          onTapDown: (_) => setState(() => _down = true),
+          onTapUp: (_) => setState(() => _down = false),
+          onTapCancel: () => setState(() => _down = false),
+          child: AnimatedScale(
+            scale: _down ? 0.97 : (_hot ? 1.035 : 1),
+            duration: Motion.base,
+            curve: Motion.emphasized,
             child: AnimatedContainer(
-              duration: const Duration(milliseconds: 200),
-              decoration: BoxDecoration(
-                borderRadius: BorderRadius.circular(16),
-                boxShadow: [
+              duration: Motion.base,
+              curve: Motion.emphasized,
+              decoration: ShapeDecoration(
+                shape: RoundedSuperellipseBorder(borderRadius: radius),
+                shadows: [
                   BoxShadow(
-                    color: (_hot ? AppColors.violet : Colors.black).withValues(
-                      alpha: 0.5,
-                    ),
-                    blurRadius: _hot ? 26 : 10,
+                    color: Colors.black.withValues(alpha: _hot ? 0.6 : 0.35),
+                    blurRadius: _hot ? 34 : 14,
+                    offset: Offset(0, _hot ? 18 : 8),
                   ),
                 ],
               ),
-              child: ClipRRect(
-                borderRadius: BorderRadius.circular(16),
-                child: Material(
-                  color: AppColors.surface,
-                  child: InkWell(
-                    onTap: () => showSourcePicker(context, p.request),
-                    onLongPress: () => _menu(context),
-                    onSecondaryTap: () => _menu(context),
-                    onHover: (v) => setState(() => _hot = v),
-                    onFocusChange: (v) => setState(() => _hot = v),
-                    child: AspectRatio(
-                      aspectRatio: 16 / 9,
-                      child: Stack(
-                        fit: StackFit.expand,
-                        children: [
-                          NetImage(p.item.backdropUrl ?? p.item.posterUrl),
-                          const DecoratedBox(
-                            decoration: BoxDecoration(
-                              gradient: LinearGradient(
-                                begin: Alignment.topCenter,
-                                end: Alignment.bottomCenter,
-                                colors: [Colors.transparent, Color(0xCC000000)],
-                              ),
-                            ),
-                          ),
-                          Center(
-                            child: AnimatedScale(
-                              scale: _hot ? 1.15 : 1,
-                              duration: const Duration(milliseconds: 200),
-                              child: Container(
-                                padding: const EdgeInsets.all(10),
-                                decoration: BoxDecoration(
-                                  shape: BoxShape.circle,
-                                  color: _hot
-                                      ? Colors.white
-                                      : Colors.black.withValues(alpha: 0.45),
-                                ),
-                                child: Icon(
-                                  Icons.play_arrow_rounded,
-                                  size: 30,
-                                  color: _hot ? Colors.black : Colors.white,
-                                ),
-                              ),
-                            ),
-                          ),
-                          Positioned(
-                            left: 0,
-                            right: 0,
-                            bottom: 0,
-                            child: LinearProgressIndicator(
-                              value: p.fraction,
-                              minHeight: 3,
-                              backgroundColor: Colors.white24,
-                              valueColor: const AlwaysStoppedAnimation(
-                                Colors.white,
-                              ),
-                            ),
-                          ),
-                        ],
+              child: ClipRSuperellipse(
+                borderRadius: radius,
+                child: AspectRatio(
+                  aspectRatio: 16 / 9,
+                  child: Stack(
+                    fit: StackFit.expand,
+                    children: [
+                      AnimatedScale(
+                        scale: _hot ? 1.06 : 1,
+                        duration: const Duration(milliseconds: 900),
+                        curve: Motion.emphasized,
+                        child: NetImage(item.backdropUrl ?? item.posterUrl),
                       ),
-                    ),
+                      const DecoratedBox(
+                        decoration: BoxDecoration(
+                          gradient: LinearGradient(
+                            begin: Alignment.topCenter,
+                            end: Alignment.bottomCenter,
+                            colors: [Color(0x00000000), Color(0xD9000000)],
+                            stops: [0.35, 1],
+                          ),
+                        ),
+                      ),
+                      // Play glyph on hover.
+                      Center(
+                        child: AnimatedOpacity(
+                          opacity: _hot ? 1 : 0,
+                          duration: Motion.base,
+                          child: AnimatedScale(
+                            scale: _hot ? 1 : 0.8,
+                            duration: Motion.base,
+                            curve: Motion.emphasized,
+                            child: Container(
+                              width: 54,
+                              height: 54,
+                              decoration: BoxDecoration(
+                                shape: BoxShape.circle,
+                                color: Colors.white.withValues(alpha: 0.92),
+                                boxShadow: const [
+                                  BoxShadow(
+                                    color: Color(0x66000000),
+                                    blurRadius: 20,
+                                  ),
+                                ],
+                              ),
+                              child: const Icon(
+                                Icons.play_arrow_rounded,
+                                size: 34,
+                                color: Colors.black,
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                      Positioned(
+                        left: Space.x4,
+                        right: Space.x4,
+                        bottom: Space.x3,
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              item.title,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: AppText.headline.copyWith(fontSize: 16),
+                            ),
+                            const SizedBox(height: 2),
+                            Text(
+                              detail,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: AppText.footnote.copyWith(
+                                color: const Color(0xCCFFFFFF),
+                              ),
+                            ),
+                            const SizedBox(height: Space.x2),
+                            _Progress(value: p.fraction),
+                          ],
+                        ),
+                      ),
+                      // Hairline edge.
+                      IgnorePointer(
+                        child: DecoratedBox(
+                          decoration: ShapeDecoration(
+                            shape: RoundedSuperellipseBorder(
+                              borderRadius: radius,
+                              side: BorderSide(
+                                color: Colors.white.withValues(
+                                  alpha: _hot ? 0.24 : 0.08,
+                                ),
+                                width: 0.8,
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                    ],
                   ),
                 ),
               ),
             ),
           ),
-          const SizedBox(height: 8),
-          Text(
-            p.item.title,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: const TextStyle(fontWeight: FontWeight.w700),
-          ),
-          Text(
-            subtitle,
-            maxLines: 1,
-            style: const TextStyle(color: AppColors.textDim, fontSize: 12),
-          ),
-        ],
+        ),
       ),
     );
   }
@@ -188,9 +253,15 @@ class _ResumeCardState extends ConsumerState<_ResumeCard> {
             ListTile(
               leading: const Icon(Icons.remove_circle_outline_rounded),
               title: const Text('Remove from Continue watching'),
-              onTap: () {
+              onTap: () async {
                 Navigator.of(ctx).pop();
-                ref.read(historyStoreProvider).removeShow(p.item);
+                await ref.read(historyStoreProvider).removeShow(p.item);
+                if (p.remoteId != null) {
+                  await ref
+                      .read(simklProvider.notifier)
+                      .deletePlayback(p.remoteId!);
+                  ref.invalidate(simklPlaybackProvider);
+                }
               },
             ),
           ],
@@ -198,4 +269,33 @@ class _ResumeCardState extends ConsumerState<_ResumeCard> {
       ),
     );
   }
+}
+
+class _Progress extends StatelessWidget {
+  const _Progress({required this.value});
+  final double value;
+
+  @override
+  Widget build(BuildContext context) => SizedBox(
+    height: 4,
+    child: LayoutBuilder(
+      builder: (_, c) => Stack(
+        children: [
+          Container(
+            decoration: BoxDecoration(
+              color: Colors.white.withValues(alpha: 0.25),
+              borderRadius: BorderRadius.circular(2),
+            ),
+          ),
+          Container(
+            width: c.maxWidth * value.clamp(0.02, 1.0),
+            decoration: BoxDecoration(
+              color: Colors.white,
+              borderRadius: BorderRadius.circular(2),
+            ),
+          ),
+        ],
+      ),
+    ),
+  );
 }

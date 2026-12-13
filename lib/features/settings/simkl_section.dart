@@ -74,6 +74,15 @@ class SimklSection extends ConsumerWidget {
         ],
       );
     }
+    final connect = FilledButton(
+      onPressed: notifier.hasClientId ? () => showSimklSignIn(context) : null,
+      child: const Text('Connect Simkl'),
+    );
+    const blurb = Text(
+      'Track what you watch and keep your watchlist and progress in sync '
+      'across devices.',
+      style: TextStyle(color: AppColors.textDim, fontSize: 13),
+    );
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -81,22 +90,21 @@ class SimklSection extends ConsumerWidget {
           children: [
             const _SimklMark(size: 40),
             const SizedBox(width: Space.x3),
-            const Expanded(
-              child: Text(
-                'Track what you watch and keep your watchlist and progress in '
-                'sync across devices.',
-                style: TextStyle(color: AppColors.textDim, fontSize: 13),
-              ),
-            ),
-            const SizedBox(width: Space.x3),
-            FilledButton(
-              onPressed: notifier.hasClientId
-                  ? () => showSimklSignIn(context)
-                  : null,
-              child: const Text('Connect Simkl'),
-            ),
+            const Expanded(child: blurb),
+            if (!context.isCompact) ...[
+              const SizedBox(width: Space.x3),
+              connect,
+            ],
           ],
         ),
+        if (context.isCompact) ...[const SizedBox(height: Space.x3), connect],
+        if (!notifier.hasClientId) ...[
+          const SizedBox(height: Space.x2),
+          const Text(
+            'Add a Simkl client ID below to enable sign-in.',
+            style: TextStyle(color: AppColors.textFaint, fontSize: 12),
+          ),
+        ],
       ],
     );
   }

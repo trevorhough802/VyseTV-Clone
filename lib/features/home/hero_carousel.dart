@@ -12,11 +12,9 @@ import '../../core/settings.dart';
 import '../../core/theme.dart';
 import '../../metadata/models.dart';
 import '../../metadata/youtube_trailers.dart';
-import '../../widgets/controls.dart';
 import '../../widgets/effects.dart';
 import '../../widgets/media_cards.dart';
 import '../details/trailer_dialog.dart';
-import '../discover/discover_page.dart';
 import '../library/library_store.dart';
 
 /// Full-bleed hero that cycles through featured titles.
@@ -32,10 +30,18 @@ class HeroCarousel extends ConsumerStatefulWidget {
     required this.items,
     required this.height,
     this.scrollOffset,
+    this.onChanged,
+    this.bottomInset = 0,
   });
 
   final List<MediaDetails> items;
   final double height;
+
+  /// Called with the slide now showing (drives the page's ambient light).
+  final ValueChanged<MediaDetails>? onChanged;
+
+  /// Space at the bottom that content below overlaps.
+  final double bottomInset;
 
   /// Page scroll position, for parallax.
   final ValueListenable<double>? scrollOffset;
@@ -202,6 +208,13 @@ class _HeroCarouselState extends ConsumerState<HeroCarousel>
 
   void _startSlide() {
     final token = ++_loadToken;
+    final changed = widget.onChanged;
+    if (changed != null) {
+      final d = _current;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) changed(d);
+      });
+    }
     _trailerDelay?.cancel();
     _trailerTimeout?.cancel();
     _trailer = _TrailerState.none;
@@ -351,117 +364,137 @@ class _HeroCarouselState extends ConsumerState<HeroCarousel>
           child: Stack(
             fit: StackFit.expand,
             children: [
-              // Backdrop with Ken Burns and a directional slide-in.
-              ClipRect(
-                child: _parallax(
-                  AnimatedSwitcher(
-                    duration: const Duration(milliseconds: 900),
-                    switchInCurve: Motion.emphasized,
-                    switchOutCurve: Motion.exit,
-                    // Fill the hero: the default layout would let a wide
-                    // image shrink to its own aspect on tall screens.
-                    layoutBuilder: (cur, prev) =>
-                        Stack(fit: StackFit.expand, children: [...prev, ?cur]),
-                    transitionBuilder: (c, a) => FadeTransition(
-                      opacity: a,
-                      child: ScaleTransition(
-                        scale: Tween(begin: 1.08, end: 1.0).animate(a),
-                        child: c,
-                      ),
-                    ),
-                    child: AnimatedBuilder(
-                      key: ValueKey(item.key),
-                      animation: _kenBurns,
-                      builder: (_, c) {
-                        final t = Curves.easeOut.transform(_kenBurns.value);
-                        return Transform.scale(
-                          scale: 1.0 + 0.12 * t,
-                          alignment: Alignment(
-                            0.3 * _dir - 0.6 * t * _dir,
-                            -0.2,
-                          ),
-                          child: c,
-                        );
-                      },
-                      child: NetImage(
-                        item.backdropUrl,
-                        alignment: Alignment.topCenter,
-                      ),
-                    ),
-                  ),
-                ),
-              ),
-              // Trailer: laid out at its own aspect, cropped to cover.
-              if (_video != null)
-                IgnorePointer(
-                  child: AnimatedOpacity(
-                    opacity: _videoVisible ? 1 : 0,
-                    duration: const Duration(milliseconds: 1100),
-                    curve: Curves.easeInOut,
-                    child: ClipRect(
+              // Artwork and trailer dissolve into the page at the bottom,
+              // so the hero melts into the ambient light behind the rows.
+              ShaderMask(
+                blendMode: BlendMode.dstIn,
+                shaderCallback: (r) => const LinearGradient(
+                  begin: Alignment.topCenter,
+                  end: Alignment.bottomCenter,
+                  colors: [Colors.white, Colors.white, Colors.transparent],
+                  stops: [0, 0.62, 1],
+                ).createShader(r),
+                child: Stack(
+                  fit: StackFit.expand,
+                  children: [
+                    // Backdrop with Ken Burns and a directional slide-in.
+                    ClipRect(
                       child: _parallax(
-                        SizedBox.expand(
-                          child: FittedBox(
-                            fit: BoxFit.cover,
-                            clipBehavior: Clip.hardEdge,
-                            child: SizedBox(
-                              width: 1920,
-                              height: 1920 / _aspect,
-                              child: Video(
-                                controller: _video!,
-                                controls: NoVideoControls,
-                                fit: BoxFit.cover,
-                                fill: Colors.black,
-                                wakelock: false,
-                              ),
+                        AnimatedSwitcher(
+                          duration: const Duration(milliseconds: 900),
+                          switchInCurve: Motion.emphasized,
+                          switchOutCurve: Motion.exit,
+                          // Fill the hero: the default layout would let a wide
+                          // image shrink to its own aspect on tall screens.
+                          layoutBuilder: (cur, prev) => Stack(
+                            fit: StackFit.expand,
+                            children: [...prev, ?cur],
+                          ),
+                          transitionBuilder: (c, a) => FadeTransition(
+                            opacity: a,
+                            child: ScaleTransition(
+                              scale: Tween(begin: 1.08, end: 1.0).animate(a),
+                              child: c,
+                            ),
+                          ),
+                          child: AnimatedBuilder(
+                            key: ValueKey(item.key),
+                            animation: _kenBurns,
+                            builder: (_, c) {
+                              final t = Curves.easeOut.transform(
+                                _kenBurns.value,
+                              );
+                              return Transform.scale(
+                                scale: 1.0 + 0.12 * t,
+                                alignment: Alignment(
+                                  0.3 * _dir - 0.6 * t * _dir,
+                                  -0.2,
+                                ),
+                                child: c,
+                              );
+                            },
+                            child: NetImage(
+                              item.backdropUrl,
+                              alignment: Alignment.topCenter,
                             ),
                           ),
                         ),
-                        depth: 0.6,
                       ),
                     ),
-                  ),
-                ),
-              // Readability: side scrim, bottom fade, top vignette.
-              const DecoratedBox(
-                decoration: BoxDecoration(
-                  gradient: LinearGradient(
-                    begin: Alignment.centerLeft,
-                    end: Alignment.centerRight,
-                    colors: [
-                      Color(0xF20A0A0D),
-                      Color(0x990A0A0D),
-                      Color(0x000A0A0D),
-                    ],
-                    stops: [0, 0.42, 0.75],
-                  ),
-                ),
-              ),
-              const DecoratedBox(
-                decoration: BoxDecoration(
-                  gradient: LinearGradient(
-                    begin: Alignment.bottomCenter,
-                    end: Alignment.topCenter,
-                    colors: [AppColors.background, Color(0x000A0A0D)],
-                    stops: [0, 0.5],
-                  ),
-                ),
-              ),
-              const DecoratedBox(
-                decoration: BoxDecoration(
-                  gradient: LinearGradient(
-                    begin: Alignment.topCenter,
-                    end: Alignment.bottomCenter,
-                    colors: [Color(0x800A0A0D), Color(0x000A0A0D)],
-                    stops: [0, 0.22],
-                  ),
+                    // Trailer: laid out at its own aspect, cropped to cover.
+                    if (_video != null)
+                      IgnorePointer(
+                        child: AnimatedOpacity(
+                          opacity: _videoVisible ? 1 : 0,
+                          duration: const Duration(milliseconds: 1100),
+                          curve: Curves.easeInOut,
+                          child: ClipRect(
+                            child: _parallax(
+                              SizedBox.expand(
+                                child: FittedBox(
+                                  fit: BoxFit.cover,
+                                  clipBehavior: Clip.hardEdge,
+                                  child: SizedBox(
+                                    width: 1920,
+                                    height: 1920 / _aspect,
+                                    child: Video(
+                                      controller: _video!,
+                                      controls: NoVideoControls,
+                                      fit: BoxFit.cover,
+                                      fill: Colors.black,
+                                      wakelock: false,
+                                    ),
+                                  ),
+                                ),
+                              ),
+                              depth: 0.6,
+                            ),
+                          ),
+                        ),
+                      ),
+                    // Readability: side scrim, bottom fade, top vignette.
+                    const DecoratedBox(
+                      decoration: BoxDecoration(
+                        gradient: LinearGradient(
+                          begin: Alignment.centerLeft,
+                          end: Alignment.centerRight,
+                          colors: [
+                            Color(0xF20A0A0D),
+                            Color(0x990A0A0D),
+                            Color(0x000A0A0D),
+                          ],
+                          stops: [0, 0.42, 0.75],
+                        ),
+                      ),
+                    ),
+                    const DecoratedBox(
+                      decoration: BoxDecoration(
+                        gradient: LinearGradient(
+                          begin: Alignment.bottomCenter,
+                          end: Alignment.topCenter,
+                          colors: [Color(0x990A0A0D), Color(0x000A0A0D)],
+                          stops: [0.1, 0.6],
+                        ),
+                      ),
+                    ),
+                    const DecoratedBox(
+                      decoration: BoxDecoration(
+                        gradient: LinearGradient(
+                          begin: Alignment.topCenter,
+                          end: Alignment.bottomCenter,
+                          colors: [Color(0x990A0A0D), Color(0x000A0A0D)],
+                          stops: [0, 0.25],
+                        ),
+                      ),
+                    ),
+                  ],
                 ),
               ),
               // Copy and actions.
               Positioned(
                 left: gutter,
                 right: wide ? null : gutter,
-                bottom: context.isCompact ? 40 : (wide ? 132 : 64),
+                bottom: widget.bottomInset + (context.isCompact ? 40 : 56),
                 child: ConstrainedBox(
                   constraints: const BoxConstraints(maxWidth: 620),
                   child: AnimatedSwitcher(
@@ -500,24 +533,16 @@ class _HeroCarouselState extends ConsumerState<HeroCarousel>
                 _Arrow(left: true, visible: _hover, onTap: _prev),
                 _Arrow(left: false, visible: _hover, onTap: _next),
               ],
-              // Up-next rail (desktop) or progress dots (phone).
+              // Page indicator: capsules that fill as the slide plays.
               Positioned(
-                left: wide ? gutter : null,
                 right: gutter,
-                bottom: context.isCompact ? 16 : 28,
-                child: wide
-                    ? _UpNextRail(
-                        items: widget.items,
-                        index: _index,
-                        progress: _progress,
-                        onTap: _go,
-                      )
-                    : _Dots(
-                        count: widget.items.length,
-                        index: _index,
-                        progress: _progress,
-                        onTap: _go,
-                      ),
+                bottom: widget.bottomInset + (context.isCompact ? 18 : 62),
+                child: _Dots(
+                  count: widget.items.length,
+                  index: _index,
+                  progress: _progress,
+                  onTap: _go,
+                ),
               ),
             ],
           ),
@@ -592,8 +617,8 @@ class _HeroCopy extends StatelessWidget {
         if (item.logoUrl != null)
           ConstrainedBox(
                 constraints: BoxConstraints(
-                  maxHeight: compact ? 76 : 132,
-                  maxWidth: compact ? 260 : 420,
+                  maxHeight: compact ? 80 : 150,
+                  maxWidth: compact ? 260 : 480,
                 ),
                 child: NetImage(
                   item.logoUrl,
@@ -612,7 +637,7 @@ class _HeroCopy extends StatelessWidget {
                 style: compact
                     ? AppText.largeTitle
                     : AppText.hero.copyWith(
-                        fontSize: context.width > 1300 ? 60 : 50,
+                        fontSize: context.width > 1300 ? 68 : 54,
                       ),
               )
               .animate()
@@ -654,7 +679,7 @@ class _HeroCopy extends StatelessWidget {
               crossAxisAlignment: WrapCrossAlignment.center,
               children: [
                 GlowButton(
-                  label: compact ? 'Watch' : 'Watch Now',
+                  label: compact ? 'Watch' : 'Watch now',
                   icon: Icons.play_arrow_rounded,
                   onPressed: () => context.openTitle(item),
                 ),
@@ -677,12 +702,6 @@ class _HeroCopy extends StatelessWidget {
                         : Icons.volume_up_rounded,
                     onPressed: onToggleMute,
                   ).animate().fadeIn(duration: Motion.base),
-                if (!compact)
-                  for (final g in item.genres.take(2))
-                    Pill(
-                      label: g,
-                      onTap: () => context.openGenre(item.type, g),
-                    ),
               ],
             )
             .animate()
@@ -766,132 +785,6 @@ class _Arrow extends StatelessWidget {
   );
 }
 
-/// Thumbnails of every slide; the active one grows and shows progress.
-class _UpNextRail extends StatelessWidget {
-  const _UpNextRail({
-    required this.items,
-    required this.index,
-    required this.progress,
-    required this.onTap,
-  });
-  final List<MediaDetails> items;
-  final int index;
-  final Animation<double> progress;
-  final ValueChanged<int> onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    return Align(
-      alignment: Alignment.bottomRight,
-      child: SingleChildScrollView(
-        scrollDirection: Axis.horizontal,
-        reverse: true,
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.end,
-          children: [
-            for (var i = 0; i < items.length; i++)
-              _Thumb(
-                    item: items[i].item,
-                    active: i == index,
-                    progress: progress,
-                    onTap: () => onTap(i),
-                  )
-                  .animate()
-                  .fadeIn(delay: (40 * i).ms, duration: Motion.slow)
-                  .moveY(begin: 12, end: 0, curve: Motion.emphasized),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-class _Thumb extends StatefulWidget {
-  const _Thumb({
-    required this.item,
-    required this.active,
-    required this.progress,
-    required this.onTap,
-  });
-  final MediaItem item;
-  final bool active;
-  final Animation<double> progress;
-  final VoidCallback onTap;
-
-  @override
-  State<_Thumb> createState() => _ThumbState();
-}
-
-class _ThumbState extends State<_Thumb> {
-  bool _hot = false;
-
-  @override
-  Widget build(BuildContext context) {
-    final a = widget.active;
-    final w = a ? 148.0 : (_hot ? 116.0 : 108.0);
-    return MouseRegion(
-      cursor: SystemMouseCursors.click,
-      onEnter: (_) => setState(() => _hot = true),
-      onExit: (_) => setState(() => _hot = false),
-      child: GestureDetector(
-        onTap: widget.onTap,
-        child: AnimatedContainer(
-          duration: Motion.slow,
-          curve: Motion.emphasized,
-          margin: const EdgeInsets.only(left: Space.x2),
-          width: w,
-          height: w * 9 / 16,
-          clipBehavior: Clip.antiAlias,
-          decoration: ShapeDecoration(
-            shape: RoundedSuperellipseBorder(
-              borderRadius: BorderRadius.circular(Radii.md),
-              side: BorderSide(
-                color: a
-                    ? Colors.white.withValues(alpha: 0.85)
-                    : Colors.white.withValues(alpha: _hot ? 0.3 : 0.1),
-                width: a ? 1.5 : 0.8,
-              ),
-            ),
-            shadows: const [
-              BoxShadow(
-                color: Color(0x80000000),
-                blurRadius: 16,
-                offset: Offset(0, 6),
-              ),
-            ],
-          ),
-          child: Stack(
-            fit: StackFit.expand,
-            children: [
-              NetImage(widget.item.backdropUrl),
-              AnimatedOpacity(
-                opacity: a || _hot ? 0 : 0.5,
-                duration: Motion.base,
-                child: const ColoredBox(color: Colors.black),
-              ),
-              if (a)
-                Align(
-                  alignment: Alignment.bottomLeft,
-                  child: AnimatedBuilder(
-                    animation: widget.progress,
-                    builder: (_, _) => FractionallySizedBox(
-                      widthFactor: widget.progress.value,
-                      child: Container(
-                        height: 3,
-                        decoration: const BoxDecoration(color: Colors.white),
-                      ),
-                    ),
-                  ),
-                ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-}
-
 class _Dots extends StatelessWidget {
   const _Dots({
     required this.count,
@@ -914,8 +807,8 @@ class _Dots extends StatelessWidget {
           child: AnimatedContainer(
             duration: const Duration(milliseconds: 300),
             margin: const EdgeInsets.only(left: 6),
-            width: i == index ? 36 : 8,
-            height: 6,
+            width: i == index ? (context.isWide ? 52 : 36) : 7,
+            height: context.isWide ? 7 : 6,
             clipBehavior: Clip.antiAlias,
             decoration: BoxDecoration(
               color: Colors.white.withValues(alpha: 0.25),
