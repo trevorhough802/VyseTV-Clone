@@ -5,6 +5,7 @@ import 'dart:io';
 import 'dart:ui' as ui;
 
 import 'package:cinevora/core/router.dart';
+import 'package:cinevora/widgets/effects.dart';
 import 'package:cinevora/widgets/media_cards.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -21,8 +22,8 @@ Future<void> _loadFonts() async {
     await l.load();
   }
 
-  final flutterRoot = Platform.environment['FLUTTER_ROOT'] ??
-      '/opt/flutter-sdk/flutter';
+  final flutterRoot =
+      Platform.environment['FLUTTER_ROOT'] ?? '/opt/flutter-sdk/flutter';
   await load('MaterialIcons', [
     '$flutterRoot/bin/cache/artifacts/material_fonts/MaterialIcons-Regular.otf',
   ]);
@@ -88,6 +89,8 @@ void main() {
   setUpAll(() async {
     await _loadFonts();
     NetImage.debugBuilder = (url, fit) => RawImage(image: _art(url), fit: fit);
+    AmbientArtwork.debugBuilder = (url) =>
+        RawImage(image: _art(url), fit: BoxFit.cover);
   });
 
   for (final (label, size) in [
@@ -98,6 +101,15 @@ void main() {
       await app.pumpApp(tester, size);
       appRouter.go('/home');
       await shot(tester, '$label-home');
+      await tester.drag(
+        find.byType(CustomScrollView).first,
+        Offset(0, -size.height * 0.75),
+      );
+      await shot(tester, '$label-home-rows');
+      await tester.drag(
+        find.byType(CustomScrollView).first,
+        Offset(0, size.height * 0.75),
+      );
       appRouter.go('/discover');
       await shot(tester, '$label-discover');
       appRouter.go('/search');

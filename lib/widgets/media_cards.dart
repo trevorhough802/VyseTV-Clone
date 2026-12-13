@@ -8,6 +8,7 @@ import '../core/theme.dart';
 import '../features/library/library_store.dart';
 import '../metadata/models.dart';
 import 'effects.dart';
+import 'rail.dart';
 
 extension MediaNav on BuildContext {
   void openTitle(MediaItem item) => push(
@@ -244,7 +245,7 @@ class _PosterCardState extends ConsumerState<PosterCard> {
                   right: Space.x2,
                   child: _SaveBadge(
                     saved: saved,
-                    onTap: () => ref.read(libraryStoreProvider).toggle(item),
+                    onTap: () => ref.read(libraryActionsProvider).toggle(item),
                   ),
                 ),
             ],
@@ -361,142 +362,115 @@ class SectionTitle extends StatelessWidget {
   );
 }
 
-/// Horizontal shelf of posters. On desktop, paging arrows fade in on hover.
-class MediaRow extends StatefulWidget {
+/// Horizontal shelf of posters. With [ranked], each poster stands beside
+/// a large outlined rank numeral, for "Top 10" rows.
+class MediaRow extends StatelessWidget {
   const MediaRow({
     super.key,
     required this.title,
     required this.items,
+    this.subtitle,
     this.loading = false,
     this.error,
+    this.ranked = false,
   });
 
   final String title;
+  final String? subtitle;
   final List<MediaItem> items;
   final bool loading;
   final Object? error;
-
-  @override
-  State<MediaRow> createState() => _MediaRowState();
-}
-
-class _MediaRowState extends State<MediaRow> {
-  final _scroll = ScrollController();
-  bool _hover = false;
-
-  @override
-  void dispose() {
-    _scroll.dispose();
-    super.dispose();
-  }
-
-  void _page(int dir) {
-    if (!_scroll.hasClients) return;
-    final target =
-        (_scroll.offset + dir * _scroll.position.viewportDimension * 0.85)
-            .clamp(0.0, _scroll.position.maxScrollExtent);
-    _scroll.animateTo(target, duration: Motion.page, curve: Motion.emphasized);
-  }
+  final bool ranked;
 
   @override
   Widget build(BuildContext context) {
-    final w = context.isCompact ? 118.0 : 168.0;
-    final h = w * 1.5 + 36;
-    if (widget.error != null) return const SizedBox.shrink();
-    return MouseRegion(
-      onEnter: (_) => setState(() => _hover = true),
-      onExit: (_) => setState(() => _hover = false),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          SectionTitle(
-            widget.title,
-            trailing: context.isWide
-                ? AnimatedOpacity(
-                    opacity: _hover ? 1 : 0,
-                    duration: Motion.base,
-                    child: Row(
-                      children: [
-                        _ArrowButton(
-                          icon: Icons.chevron_left_rounded,
-                          onTap: () => _page(-1),
-                        ),
-                        const SizedBox(width: Space.x2),
-                        _ArrowButton(
-                          icon: Icons.chevron_right_rounded,
-                          onTap: () => _page(1),
-                        ),
-                      ],
-                    ),
-                  )
-                : null,
-          ),
-          SizedBox(
-            height: h,
-            child: widget.loading
-                ? ListView.separated(
-                    padding: EdgeInsets.symmetric(
-                      horizontal: context.gutter,
-                      vertical: Space.x2,
-                    ),
-                    scrollDirection: Axis.horizontal,
-                    itemCount: 8,
-                    separatorBuilder: (_, _) => const SizedBox(width: Space.x4),
-                    itemBuilder: (_, _) => Skeleton(
-                      width: w,
-                      height: w * 1.5,
-                      radius: Radii.card,
-                    ),
-                  )
-                : ListView.separated(
-                    controller: _scroll,
-                    clipBehavior: Clip.none,
-                    padding: EdgeInsets.symmetric(
-                      horizontal: context.gutter,
-                      vertical: Space.x3,
-                    ),
-                    scrollDirection: Axis.horizontal,
-                    itemCount: widget.items.length,
-                    // Pre-build a little offscreen so fast scrolling is smooth.
-                    scrollCacheExtent: ScrollCacheExtent.pixels(w * 4),
-                    separatorBuilder: (_, _) => const SizedBox(width: Space.x4),
-                    itemBuilder: (_, i) =>
-                        PosterCard(item: widget.items[i], width: w)
-                            .animate()
-                            .fadeIn(
-                              delay: (35 * i.clamp(0, 8)).ms,
-                              duration: Motion.slow,
-                              curve: Motion.emphasized,
-                            )
-                            .moveX(begin: 24, end: 0, curve: Motion.emphasized),
-                  ),
-          ),
-          const SizedBox(height: Space.x6),
-        ],
+    final w = context.isCompact ? 118.0 : 172.0;
+    final h = w * 1.5 + Space.x8;
+    if (error != null) return const SizedBox.shrink();
+    final list = ranked ? items.take(10).toList() : items;
+    return Padding(
+      padding: const EdgeInsets.only(bottom: Space.x6),
+      child: Rail(
+        title: title,
+        subtitle: subtitle,
+        height: h,
+        spacing: ranked ? Space.x2 : Space.x4,
+        itemCount: loading ? 8 : list.length,
+        itemBuilder: (_, i) {
+          if (loading) {
+            return Skeleton(width: w, height: w * 1.5, radius: Radii.card);
+          }
+          final card = PosterCard(item: list[i], width: w);
+          final child = ranked
+              ? Row(
+                  crossAxisAlignment: CrossAxisAlignment.end,
+                  children: [
+                    _RankNumeral(rank: i + 1, height: w * 1.5),
+                    card,
+                  ],
+                )
+              : card;
+          return child
+              .animate()
+              .fadeIn(
+                delay: (35 * i.clamp(0, 8)).ms,
+                duration: Motion.slow,
+                curve: Motion.emphasized,
+              )
+              .moveX(begin: 24, end: 0, curve: Motion.emphasized);
+        },
       ),
     );
   }
 }
 
-class _ArrowButton extends StatelessWidget {
-  const _ArrowButton({required this.icon, required this.onTap});
-  final IconData icon;
-  final VoidCallback onTap;
+/// Large outlined numeral used by ranked rows.
+class _RankNumeral extends StatelessWidget {
+  const _RankNumeral({required this.rank, required this.height});
+  final int rank;
+  final double height;
 
   @override
-  Widget build(BuildContext context) => Material(
-    color: Colors.white.withValues(alpha: 0.08),
-    shape: const CircleBorder(),
-    child: InkWell(
-      customBorder: const CircleBorder(),
-      onTap: onTap,
-      child: SizedBox(
-        width: 32,
-        height: 32,
-        child: Icon(icon, size: 20, color: AppColors.label),
+  Widget build(BuildContext context) {
+    final size = height * 0.62;
+    final style = TextStyle(
+      fontFamily: 'InterDisplay',
+      fontWeight: FontWeight.w800,
+      fontSize: size,
+      height: 0.8,
+      letterSpacing: -size * 0.08,
+    );
+    return Transform.translate(
+      offset: Offset(size * 0.12, 0),
+      child: Stack(
+        children: [
+          Text(
+            '$rank',
+            style: style.copyWith(
+              foreground: Paint()
+                ..style = PaintingStyle.stroke
+                ..strokeWidth = 2
+                ..color = Colors.white.withValues(alpha: 0.55),
+            ),
+          ),
+          Text(
+            '$rank',
+            style: style.copyWith(
+              foreground: Paint()
+                ..shader = LinearGradient(
+                  begin: Alignment.topCenter,
+                  end: Alignment.bottomCenter,
+                  colors: [
+                    AppColors.background.withValues(alpha: 0.9),
+                    AppColors.background.withValues(alpha: 0.2),
+                  ],
+                ).createShader(Rect.fromLTWH(0, 0, size, size)),
+            ),
+          ),
+        ],
       ),
-    ),
-  );
+    );
+  }
 }
 
 /// Responsive poster grid used by Discover, Search and Library.

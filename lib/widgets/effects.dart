@@ -1,6 +1,7 @@
 import 'dart:math' as math;
 import 'dart:ui';
 
+import 'package:cached_network_image/cached_network_image.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:shimmer/shimmer.dart';
 
@@ -448,5 +449,55 @@ class ErrorView extends StatelessWidget {
       return 'Could not reach the server. Check your connection.';
     }
     return s.replaceFirst('Bad state: ', '');
+  }
+}
+
+/// Soft, heavily blurred wash of an artwork's colours behind a page, like
+/// light spilling from the screen. Cross-fades when the artwork changes.
+class AmbientArtwork extends StatelessWidget {
+  const AmbientArtwork({super.key, required this.url, this.opacity = 0.55});
+  final String? url;
+  final double opacity;
+
+  /// Screenshot tests swap network images for generated artwork.
+  static Widget Function(String url)? debugBuilder;
+
+  @override
+  Widget build(BuildContext context) {
+    final u = url;
+    return IgnorePointer(
+      child: RepaintBoundary(
+        child: AnimatedSwitcher(
+          duration: const Duration(milliseconds: 1400),
+          switchInCurve: Motion.standard,
+          switchOutCurve: Motion.standard,
+          layoutBuilder: (cur, prev) =>
+              Stack(fit: StackFit.expand, children: [...prev, ?cur]),
+          child: u == null
+              ? const SizedBox.expand()
+              : Opacity(
+                  key: ValueKey(u),
+                  opacity: opacity,
+                  child: ImageFiltered(
+                    imageFilter: ImageFilter.blur(
+                      sigmaX: 80,
+                      sigmaY: 80,
+                      tileMode: TileMode.clamp,
+                    ),
+                    child:
+                        debugBuilder?.call(u) ??
+                        CachedNetworkImage(
+                          imageUrl: u,
+                          fit: BoxFit.cover,
+                          // Colour only: decode tiny.
+                          memCacheWidth: 96,
+                          fadeInDuration: Duration.zero,
+                          errorWidget: (_, _, _) => const SizedBox.expand(),
+                        ),
+                  ),
+                ),
+        ),
+      ),
+    );
   }
 }

@@ -13,10 +13,15 @@ import '../../core/theme.dart';
 import '../../platform/discord_presence.dart';
 import '../../sources/models.dart';
 import '../../sources/stremio_addons.dart';
+import '../../sync/simkl.dart';
 import '../../widgets/effects.dart';
 import '../../widgets/player_controls.dart' show formatDuration;
 import '../history/history_store.dart';
 import '../sources/source_picker.dart';
+
+extension<T extends Object> on T {
+  R let<R>(R Function(T) f) => f(this);
+}
 
 bool get _isDesktop =>
     !kIsWeb && (Platform.isWindows || Platform.isLinux || Platform.isMacOS);
@@ -59,12 +64,29 @@ class _PlayerPageState extends ConsumerState<PlayerPage> {
   int? _seekFlash; // -1 back, 1 forward
   List<ExternalSubtitle> _externalSubs = const [];
   bool _resumed = false;
+  bool _closed = false;
+
+  // Captured up front: Riverpod forbids `ref` once the page is unmounting,
+  // and dispose must still save progress and stop playback.
+  late final HistoryStore _history = ref.read(historyStoreProvider);
+  late final DiscordPresence _discord = ref.read(discordPresenceProvider);
+  late final SimklScrobbler? _scrobbler = ref.read(simklConnectedProvider)
+      ? SimklScrobbler(ref.read(simklProvider.notifier), _request)
+      : null;
+  late final ProviderContainer _container = ProviderScope.containerOf(
+    context,
+    listen: false,
+  );
 
   StreamRequest get _request => widget.stream.request;
 
   @override
   void initState() {
     super.initState();
+    _history;
+    _discord;
+    _scrobbler;
+    _container;
     SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersiveSticky);
     _subs
       ..add(
@@ -83,14 +105,18 @@ class _PlayerPageState extends ConsumerState<PlayerPage> {
         _player.stream.completed.listen((done) {
           if (done) {
             _saveProgress();
+            _scrobbler?.stop(100);
             setState(() => _controlsVisible = true);
           }
         }),
       )
       ..add(
-        _player.stream.playing.listen((_) {
+        _player.stream.playing.listen((playing) {
           if (mounted) setState(() {});
           _presence(force: true);
+          if (_player.state.duration > Duration.zero) {
+            _scrobbler?.playing(playing, _percent);
+          }
         }),
       )
       ..add(
@@ -108,13 +134,37 @@ class _PlayerPageState extends ConsumerState<PlayerPage> {
     _loadExternalSubtitles();
   }
 
+  double get _percent {
+    final s = _player.state;
+    if (s.duration <= Duration.zero) return 0;
+    return s.position.inMilliseconds / s.duration.inMilliseconds * 100;
+  }
+
   Future<void> _maybeResume() async {
     if (_resumed) return;
     _resumed = true;
-    final saved = await ref.read(historyStoreProvider).get(_request);
-    if (saved != null && saved.resumable && mounted) {
-      await _player.seek(saved.position);
-      _showToast('Resumed from ${formatDuration(saved.position)}');
+    if (_player.state.playing) _scrobbler?.playing(true, _percent);
+    var target = (await _history.get(_request))
+        ?.let((saved) => saved.resumable ? saved.position : null);
+    // Nothing on this device: pick up where Simkl says the user paused.
+    if (target == null && _scrobbler != null) {
+      final remote = _container
+          .read(simklPlaybackProvider)
+          .value
+          ?.where(
+            (p) =>
+                p.item.key == _request.item.key &&
+                p.season == _request.season &&
+                p.episode == _request.episode,
+          )
+          .firstOrNull;
+      if (remote != null && remote.fraction > 0.01 && !remote.watched) {
+        target = _player.state.duration * remote.fraction;
+      }
+    }
+    if (target != null && mounted) {
+      await _player.seek(target);
+      _showToast('Resumed from ${formatDuration(target)}');
     }
   }
 
@@ -138,35 +188,33 @@ class _PlayerPageState extends ConsumerState<PlayerPage> {
   }
 
   void _saveProgress() {
+    if (_closed) return;
     final s = _player.state;
     if (s.duration <= Duration.zero || s.position <= Duration.zero) return;
-    ref
-        .read(historyStoreProvider)
-        .save(
-          WatchProgress(
-            item: _request.item,
-            season: _request.season,
-            episode: _request.episode,
-            episodeTitle: _request.episodeTitle,
-            position: s.position,
-            duration: s.duration,
-            updatedAt: DateTime.now(),
-          ),
-        );
+    _history.save(
+      WatchProgress(
+        item: _request.item,
+        season: _request.season,
+        episode: _request.episode,
+        episodeTitle: _request.episodeTitle,
+        position: s.position,
+        duration: s.duration,
+        updatedAt: DateTime.now(),
+      ),
+    );
   }
 
   void _presence({bool force = false}) {
+    if (_closed) return;
     final s = _player.state;
     if (s.duration <= Duration.zero) return;
-    ref
-        .read(discordPresenceProvider)
-        .update(
-          request: _request,
-          position: s.position,
-          duration: s.duration,
-          playing: s.playing,
-          force: force,
-        );
+    _discord.update(
+      request: _request,
+      position: s.position,
+      duration: s.duration,
+      playing: s.playing,
+      force: force,
+    );
   }
 
   void _showToast(String text) {
@@ -268,18 +316,42 @@ class _PlayerPageState extends ConsumerState<PlayerPage> {
     return KeyEventResult.handled;
   }
 
-  @override
-  void dispose() {
+  /// Stops audio and video at once. Runs when the page starts leaving
+  /// (before the exit animation) and again from dispose, so playback can
+  /// never outlive the player screen.
+  void _shutdown() {
+    if (_closed) return;
     _saveProgress();
-    ref.read(discordPresenceProvider).clear();
-    if (_fullscreen) defaultExitNativeFullscreen();
-    SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
-    for (final s in _subs) {
-      s.cancel();
+    _scrobbler?.stop(_percent);
+    _closed = true;
+    if (_scrobbler != null) {
+      // Let Simkl record the stop, then refresh Continue watching.
+      final c = _container;
+      Future.delayed(const Duration(seconds: 3), () {
+        try {
+          c.invalidate(simklPlaybackProvider);
+        } catch (_) {}
+      });
     }
     _hideTimer?.cancel();
     _saveTimer?.cancel();
     _toastTimer?.cancel();
+    for (final s in _subs) {
+      s.cancel();
+    }
+    try {
+      _discord.clear();
+    } catch (_) {}
+    _player.setVolume(0);
+    _player.pause();
+    _player.stop();
+  }
+
+  @override
+  void dispose() {
+    _shutdown();
+    if (_fullscreen) defaultExitNativeFullscreen();
+    SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
     _player.dispose();
     _focus.dispose();
     super.dispose();
@@ -287,108 +359,116 @@ class _PlayerPageState extends ConsumerState<PlayerPage> {
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      backgroundColor: Colors.black,
-      body: Focus(
-        focusNode: _focus,
-        autofocus: true,
-        onKeyEvent: _onKey,
-        child: MouseRegion(
-          cursor: _controlsVisible
-              ? MouseCursor.defer
-              : SystemMouseCursors.none,
-          onHover: (_) => _poke(),
-          child: Stack(
-            fit: StackFit.expand,
-            children: [
-              Video(
-                controller: _video,
-                controls: NoVideoControls,
-                fill: Colors.black,
-                fit: _fit,
-                subtitleViewConfiguration: SubtitleViewConfiguration(
-                  style: const TextStyle(
-                    fontSize: 40,
-                    height: 1.3,
-                    color: Colors.white,
-                    fontWeight: FontWeight.w600,
-                    backgroundColor: Color(0x99000000),
-                  ),
-                  padding: EdgeInsets.fromLTRB(
-                    24,
-                    0,
-                    24,
-                    _controlsVisible ? 140 : 40,
-                  ),
-                ),
-              ),
-              // Tap / double-tap zones.
-              Row(
-                children: [
-                  for (final dir in [-1, 1])
-                    Expanded(
-                      child: GestureDetector(
-                        behavior: HitTestBehavior.opaque,
-                        onTap: () => _controlsVisible
-                            ? setState(() => _controlsVisible = false)
-                            : _poke(),
-                        onDoubleTap: () => _seekBy(10 * dir),
-                      ),
+    return PopScope(
+      // Silence playback the moment the page starts closing, not after the
+      // exit animation.
+      onPopInvokedWithResult: (didPop, _) {
+        if (didPop) _shutdown();
+      },
+      child: Scaffold(
+        backgroundColor: Colors.black,
+        body: Focus(
+          focusNode: _focus,
+          autofocus: true,
+          onKeyEvent: _onKey,
+          child: MouseRegion(
+            cursor: _controlsVisible
+                ? MouseCursor.defer
+                : SystemMouseCursors.none,
+            onHover: (_) => _poke(),
+            child: Stack(
+              fit: StackFit.expand,
+              children: [
+                Video(
+                  controller: _video,
+                  controls: NoVideoControls,
+                  fill: Colors.black,
+                  fit: _fit,
+                  subtitleViewConfiguration: SubtitleViewConfiguration(
+                    style: const TextStyle(
+                      fontSize: 40,
+                      height: 1.3,
+                      color: Colors.white,
+                      fontWeight: FontWeight.w600,
+                      backgroundColor: Color(0x99000000),
                     ),
-                ],
-              ),
-              if (_seekFlash != null) _SeekFlash(dir: _seekFlash!),
-              _BufferingSpinner(player: _player),
-              if (_error != null) ErrorView(error: 'Playback failed: $_error'),
-              AnimatedOpacity(
-                opacity: _controlsVisible ? 1 : 0,
-                duration: const Duration(milliseconds: 250),
-                child: IgnorePointer(
-                  ignoring: !_controlsVisible,
-                  child: _Overlay(
-                    player: _player,
-                    request: _request,
-                    source: widget.stream.source,
-                    fullscreen: _fullscreen,
-                    externalSubs: _externalSubs,
-                    onBack: () => Navigator.of(context).maybePop(),
-                    onSeekBy: _seekBy,
-                    onFit: _cycleFit,
-                    onFullscreen: _isDesktop ? _toggleFullscreen : null,
-                    onInteract: _poke,
-                    onNext: _nextEpisode == null
-                        ? null
-                        : () {
-                            _saveProgress();
-                            showSourcePicker(
-                              context,
-                              _nextEpisode!,
-                              replace: true,
-                            );
-                          },
+                    padding: EdgeInsets.fromLTRB(
+                      24,
+                      0,
+                      24,
+                      _controlsVisible ? 140 : 40,
+                    ),
                   ),
                 ),
-              ),
-              if (_toast != null)
-                Positioned(
-                  top: MediaQuery.paddingOf(context).top + 80,
-                  left: 0,
-                  right: 0,
-                  child: Center(
-                    child: Glass(
-                      radius: 99,
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 18,
-                        vertical: 10,
+                // Tap / double-tap zones.
+                Row(
+                  children: [
+                    for (final dir in [-1, 1])
+                      Expanded(
+                        child: GestureDetector(
+                          behavior: HitTestBehavior.opaque,
+                          onTap: () => _controlsVisible
+                              ? setState(() => _controlsVisible = false)
+                              : _poke(),
+                          onDoubleTap: () => _seekBy(10 * dir),
+                        ),
                       ),
-                      child: Text(
-                        _toast!,
-                        style: const TextStyle(fontWeight: FontWeight.w700),
-                      ),
-                    ),
-                  ).animate().fadeIn(duration: 200.ms).slideY(begin: -0.3),
+                  ],
                 ),
-            ],
+                if (_seekFlash != null) _SeekFlash(dir: _seekFlash!),
+                _BufferingSpinner(player: _player),
+                if (_error != null)
+                  ErrorView(error: 'Playback failed: $_error'),
+                AnimatedOpacity(
+                  opacity: _controlsVisible ? 1 : 0,
+                  duration: const Duration(milliseconds: 250),
+                  child: IgnorePointer(
+                    ignoring: !_controlsVisible,
+                    child: _Overlay(
+                      player: _player,
+                      request: _request,
+                      source: widget.stream.source,
+                      fullscreen: _fullscreen,
+                      externalSubs: _externalSubs,
+                      onBack: () => Navigator.of(context).maybePop(),
+                      onSeekBy: _seekBy,
+                      onFit: _cycleFit,
+                      onFullscreen: _isDesktop ? _toggleFullscreen : null,
+                      onInteract: _poke,
+                      onNext: _nextEpisode == null
+                          ? null
+                          : () {
+                              _saveProgress();
+                              showSourcePicker(
+                                context,
+                                _nextEpisode!,
+                                replace: true,
+                              );
+                            },
+                    ),
+                  ),
+                ),
+                if (_toast != null)
+                  Positioned(
+                    top: MediaQuery.paddingOf(context).top + 80,
+                    left: 0,
+                    right: 0,
+                    child: Center(
+                      child: Glass(
+                        radius: 99,
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 18,
+                          vertical: 10,
+                        ),
+                        child: Text(
+                          _toast!,
+                          style: const TextStyle(fontWeight: FontWeight.w700),
+                        ),
+                      ),
+                    ).animate().fadeIn(duration: 200.ms).slideY(begin: -0.3),
+                  ),
+              ],
+            ),
           ),
         ),
       ),

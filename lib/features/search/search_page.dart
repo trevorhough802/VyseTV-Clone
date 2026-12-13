@@ -14,6 +14,30 @@ import '../../widgets/effects.dart';
 import '../discover/discover_page.dart';
 import '../../widgets/media_cards.dart';
 
+/// The text being searched, shared by the toolbar field and this page.
+class SearchQueryNotifier extends Notifier<String> {
+  @override
+  String build() => '';
+
+  void set(String v) => state = v;
+
+  /// Adds a finished query to recent searches.
+  void remember(String q) {
+    q = q.trim();
+    if (q.isEmpty) return;
+    final prefs = ref.read(sharedPrefsProvider);
+    final recent = prefs.getStringList('recentSearches') ?? const [];
+    prefs.setStringList(
+      'recentSearches',
+      [q, ...recent.where((e) => e != q)].take(10).toList(),
+    );
+  }
+}
+
+final searchQueryProvider = NotifierProvider<SearchQueryNotifier, String>(
+  SearchQueryNotifier.new,
+);
+
 class SearchPage extends ConsumerStatefulWidget {
   const SearchPage({super.key});
 
@@ -32,22 +56,30 @@ class _SearchPageState extends ConsumerState<SearchPage> {
   List<String> get _recent =>
       ref.read(sharedPrefsProvider).getStringList('recentSearches') ?? const [];
 
-  void _remember(String q) {
-    final list = [q, ..._recent.where((e) => e != q)].take(10).toList();
-    ref.read(sharedPrefsProvider).setStringList('recentSearches', list);
+  @override
+  void initState() {
+    super.initState();
+    _controller.text = ref.read(searchQueryProvider);
+    _query = _controller.text.trim();
   }
 
-  void _onChanged(String v) {
+  void _onChanged(String v) => ref.read(searchQueryProvider.notifier).set(v);
+
+  /// Debounced follow of the shared query, wherever it was typed.
+  void _follow(String v) {
+    if (v != _controller.text) _controller.text = v;
     _debounce?.cancel();
-    _debounce = Timer(const Duration(milliseconds: 380), () {
+    _debounce = Timer(const Duration(milliseconds: 320), () {
       if (mounted) setState(() => _query = v.trim());
     });
   }
 
   void _submit(String v) {
     _debounce?.cancel();
+    ref.read(searchQueryProvider.notifier)
+      ..set(v)
+      ..remember(v);
     setState(() => _query = v.trim());
-    if (v.trim().isNotEmpty) _remember(v.trim());
   }
 
   @override
@@ -60,6 +92,7 @@ class _SearchPageState extends ConsumerState<SearchPage> {
 
   @override
   Widget build(BuildContext context) {
+    ref.listen(searchQueryProvider, (_, v) => _follow(v));
     final results = _query.isEmpty ? null : ref.watch(searchProvider(_query));
 
     return CustomScrollView(
@@ -123,7 +156,8 @@ class _SearchPageState extends ConsumerState<SearchPage> {
                                   icon: const Icon(Icons.close_rounded),
                                   onPressed: () {
                                     _controller.clear();
-                                    _submit('');
+                                    _onChanged('');
+                                    setState(() => _query = '');
                                   },
                                 ),
                         ),
@@ -358,17 +392,20 @@ class _GenreTileState extends State<GenreTile> {
   bool _hot = false;
 
   static const _palette = [
-    [Color(0xFF7C5CFF), Color(0xFF22D3EE)],
-    [Color(0xFFFF4D8D), Color(0xFF7C5CFF)],
-    [Color(0xFFFFB547), Color(0xFFFF4D8D)],
-    [Color(0xFF22D3EE), Color(0xFF34D399)],
-    [Color(0xFF6366F1), Color(0xFFEC4899)],
-    [Color(0xFF0EA5E9), Color(0xFF6366F1)],
+    Color(0xFF8B7DFF),
+    Color(0xFFFF6482),
+    Color(0xFFFFB340),
+    Color(0xFF64D2FF),
+    Color(0xFF30D158),
+    Color(0xFFBF5AF2),
+    Color(0xFFFF9F0A),
+    Color(0xFF5E5CE6),
   ];
 
   @override
   Widget build(BuildContext context) {
-    final colors = _palette[widget.index % _palette.length];
+    final tint = _palette[widget.index % _palette.length];
+    final radius = BorderRadius.circular(Radii.lg);
     return MouseRegion(
       cursor: SystemMouseCursors.click,
       onEnter: (_) => setState(() => _hot = true),
@@ -376,51 +413,81 @@ class _GenreTileState extends State<GenreTile> {
       child: GestureDetector(
         onTap: widget.onTap,
         child: AnimatedScale(
-          scale: _hot ? 1.04 : 1,
-          duration: const Duration(milliseconds: 200),
+          scale: _hot ? 1.03 : 1,
+          duration: Motion.base,
           curve: Motion.emphasized,
           child: AnimatedContainer(
-            duration: const Duration(milliseconds: 250),
+            duration: Motion.base,
+            curve: Motion.emphasized,
             clipBehavior: Clip.antiAlias,
-            decoration: BoxDecoration(
-              borderRadius: BorderRadius.circular(16),
-              gradient: LinearGradient(
-                begin: Alignment.topLeft,
-                end: Alignment.bottomRight,
-                colors: [
-                  colors[0].withValues(alpha: _hot ? 0.95 : 0.6),
-                  colors[1].withValues(alpha: _hot ? 0.8 : 0.35),
-                ],
+            decoration: ShapeDecoration(
+              shape: RoundedSuperellipseBorder(
+                borderRadius: radius,
+                side: BorderSide(
+                  color: Colors.white.withValues(alpha: _hot ? 0.2 : 0.07),
+                  width: 0.8,
+                ),
               ),
-              boxShadow: [
-                if (_hot)
-                  BoxShadow(
-                    color: colors[0].withValues(alpha: 0.5),
-                    blurRadius: 22,
-                  ),
+              color: AppColors.surface,
+              shadows: [
+                BoxShadow(
+                  color: _hot
+                      ? tint.withValues(alpha: 0.25)
+                      : const Color(0x40000000),
+                  blurRadius: _hot ? 28 : 12,
+                  offset: const Offset(0, 8),
+                ),
               ],
             ),
-            padding: const EdgeInsets.symmetric(horizontal: 16),
-            child: Row(
+            child: Stack(
               children: [
-                Expanded(
-                  child: Text(
-                    widget.name,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(
-                      fontWeight: FontWeight.w800,
-                      fontSize: 16,
+                // Soft coloured light from one corner.
+                Positioned.fill(
+                  child: AnimatedOpacity(
+                    duration: Motion.base,
+                    opacity: _hot ? 1 : 0.7,
+                    child: DecoratedBox(
+                      decoration: BoxDecoration(
+                        gradient: RadialGradient(
+                          center: const Alignment(1.1, 1.3),
+                          radius: 1.4,
+                          colors: [
+                            tint.withValues(alpha: 0.55),
+                            tint.withValues(alpha: 0),
+                          ],
+                        ),
+                      ),
                     ),
                   ),
                 ),
-                AnimatedSlide(
-                  offset: _hot ? Offset.zero : const Offset(-0.4, 0),
-                  duration: const Duration(milliseconds: 200),
-                  child: AnimatedOpacity(
-                    opacity: _hot ? 1 : 0.5,
-                    duration: const Duration(milliseconds: 200),
-                    child: const Icon(Icons.arrow_forward_rounded, size: 20),
+                Positioned.fill(
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: Space.x5),
+                    child: Row(
+                      children: [
+                        Expanded(
+                          child: Text(
+                            widget.name,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: AppText.title3.copyWith(fontSize: 17),
+                          ),
+                        ),
+                        AnimatedSlide(
+                          offset: _hot ? Offset.zero : const Offset(-0.3, 0),
+                          duration: Motion.base,
+                          curve: Motion.emphasized,
+                          child: AnimatedOpacity(
+                            opacity: _hot ? 1 : 0,
+                            duration: Motion.base,
+                            child: const Icon(
+                              Icons.arrow_forward_rounded,
+                              size: 20,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
                   ),
                 ),
               ],

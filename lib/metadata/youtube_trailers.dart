@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:dio/dio.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -45,22 +47,38 @@ class YoutubeTrailers {
     [YoutubeApiClient.tv],
   ];
 
-  Future<TrailerStream?> resolve(String key) async {
-    if (_cache.containsKey(key)) return _cache[key];
-    for (final clients in _clients) {
-      try {
-        final m = await _yt.videos.streams
-            .getManifest(key, ytClients: clients)
-            .timeout(const Duration(seconds: 12));
-        final pick = _pick(m);
-        if (pick != null && await _reachable(pick.video)) {
-          return _cache[key] = pick;
-        }
-      } catch (e) {
-        debugPrint('Trailer $key via ${clients.first}: $e');
+  final _inflight = <String, Future<TrailerStream?>>{};
+
+  /// Asks every player client at once and takes the first that yields a
+  /// working stream, instead of trying them one after another (which could
+  /// take most of a minute when the first clients are blocked).
+  Future<TrailerStream?> resolve(String key) {
+    if (_cache.containsKey(key)) return Future.value(_cache[key]);
+    return _inflight.putIfAbsent(key, () async {
+      final done = Completer<TrailerStream?>();
+      var pending = _clients.length;
+      for (final clients in _clients) {
+        () async {
+          try {
+            final m = await _yt.videos.streams
+                .getManifest(key, ytClients: clients)
+                .timeout(const Duration(seconds: 10));
+            final pick = _pick(m);
+            if (pick != null && await _reachable(pick.video)) {
+              if (!done.isCompleted) done.complete(pick);
+            }
+          } catch (e) {
+            debugPrint('Trailer $key via ${clients.first}: $e');
+          } finally {
+            if (--pending == 0 && !done.isCompleted) done.complete(null);
+          }
+        }();
       }
-    }
-    return _cache[key] = null;
+      final r = await done.future;
+      _cache[key] = r;
+      _inflight.remove(key);
+      return r;
+    });
   }
 
   TrailerStream? _pick(StreamManifest m) {

@@ -12,6 +12,7 @@ import '../../widgets/effects.dart';
 import '../../core/updater.dart';
 import 'addons_section.dart';
 import 'plugins_section.dart';
+import 'simkl_section.dart';
 
 class SettingsPage extends ConsumerWidget {
   const SettingsPage({super.key});
@@ -62,6 +63,22 @@ class SettingsPage extends ConsumerWidget {
             'instant streams, and marks which ones are cached. It needs at '
             'least one addon or plugin that returns torrents.',
             style: TextStyle(color: AppColors.textDim, fontSize: 13),
+          ),
+        ],
+      ),
+      _Section(
+        title: 'Simkl',
+        icon: Icons.sync_rounded,
+        children: [
+          const SimklSection(),
+          const SizedBox(height: Space.x4),
+          _KeyField(
+            label: 'Simkl client ID',
+            hint: 'An AUTH V2 app from simkl.com/settings/developer',
+            value: s.simklClientId,
+            onSave: n.setSimklClientId,
+            helpUrl: 'https://simkl.com/settings/developer/',
+            obscure: false,
           ),
         ],
       ),
@@ -240,6 +257,7 @@ class _Section extends StatelessWidget {
     'Metadata': Color(0xFF5E5CE6),
     'Sources': Color(0xFFFF9F0A),
     'Discord': Color(0xFF5865F2),
+    'Simkl': Color(0xFF0A84FF),
     'Updates': Color(0xFF30D158),
     'Plugin repositories': Color(0xFF64D2FF),
     'Stremio addons': Color(0xFFBF5AF2),

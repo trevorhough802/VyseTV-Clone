@@ -12,6 +12,8 @@ import '../../widgets/effects.dart';
 import '../../widgets/media_cards.dart';
 import '../history/continue_watching_row.dart';
 import '../library/library_store.dart';
+import '../../sync/simkl.dart';
+import '../shell/app_shell.dart';
 import 'hero_carousel.dart';
 
 class HomePage extends ConsumerStatefulWidget {
@@ -24,15 +26,34 @@ class HomePage extends ConsumerStatefulWidget {
 class _HomePageState extends ConsumerState<HomePage> {
   final _scroll = ScrollController();
   final _offset = ValueNotifier<double>(0);
+  final _ambient = ValueNotifier<String?>(null);
 
-  static const _rows = <(String, MediaType, CatalogKind)>[
-    ('Trending movies', MediaType.movie, CatalogKind.trending),
-    ('Trending series', MediaType.series, CatalogKind.trending),
-    ('Popular movies', MediaType.movie, CatalogKind.popular),
-    ('Popular series', MediaType.series, CatalogKind.popular),
-    ('New releases', MediaType.movie, CatalogKind.newReleases),
-    ('Top rated movies', MediaType.movie, CatalogKind.topRated),
-    ('Top rated series', MediaType.series, CatalogKind.topRated),
+  static const _rows = <(String, String?, MediaType, CatalogKind, bool)>[
+    ('Top 10 movies today', null, MediaType.movie, CatalogKind.trending, true),
+    (
+      'Trending series',
+      'What everyone is watching',
+      MediaType.series,
+      CatalogKind.trending,
+      false,
+    ),
+    ('Popular movies', null, MediaType.movie, CatalogKind.popular, false),
+    ('Top 10 shows', null, MediaType.series, CatalogKind.popular, true),
+    (
+      'New releases',
+      'Fresh in the last few weeks',
+      MediaType.movie,
+      CatalogKind.newReleases,
+      false,
+    ),
+    (
+      'Top rated movies',
+      'Critically acclaimed',
+      MediaType.movie,
+      CatalogKind.topRated,
+      false,
+    ),
+    ('Top rated series', null, MediaType.series, CatalogKind.topRated, false),
   ];
 
   @override
@@ -45,12 +66,15 @@ class _HomePageState extends ConsumerState<HomePage> {
   void dispose() {
     _scroll.dispose();
     _offset.dispose();
+    _ambient.dispose();
     super.dispose();
   }
 
   Future<void> _refresh() async {
     ref.invalidate(heroItemsProvider);
     ref.invalidate(catalogProvider);
+    ref.invalidate(simklPlaybackProvider);
+    ref.invalidate(simklLibraryProvider);
     await ref
         .read(heroItemsProvider.future)
         .catchError((_) => <MediaDetails>[]);
@@ -59,57 +83,151 @@ class _HomePageState extends ConsumerState<HomePage> {
   @override
   Widget build(BuildContext context) {
     final size = MediaQuery.sizeOf(context);
-    final heroH = (size.height * (context.isCompact ? 0.68 : 0.82)).clamp(
-      420.0,
-      880.0,
+    final wide = context.isWide;
+    final heroH = (size.height * (context.isCompact ? 0.74 : 0.92)).clamp(
+      460.0,
+      1000.0,
     );
+    // Rows slide up over the bottom of the hero.
+    final overlap = context.isCompact ? 24.0 : 120.0;
     final hero = ref.watch(heroItemsProvider);
     final library = ref.watch(libraryProvider).value ?? const [];
     final hasTmdb = ref.watch(settingsProvider.select((s) => s.hasTmdb));
 
-    return RefreshIndicator(
-      onRefresh: _refresh,
-      edgeOffset: 40,
-      child: CustomScrollView(
-        controller: _scroll,
-        slivers: [
-          SliverToBoxAdapter(
-            child: hero.when(
-              data: (items) => items.isEmpty
-                  ? SizedBox(height: heroH * 0.4)
-                  : HeroCarousel(
-                      items: items,
-                      height: heroH,
-                      scrollOffset: _offset,
+    final rows = Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        if (!hasTmdb) const _TmdbBanner(),
+        const ContinueWatchingRow(),
+        if (library.isNotEmpty)
+          MediaRow(
+            title: 'Up next from your library',
+            items: [for (final e in library.take(20)) e.item],
+          ),
+        for (final (title, subtitle, type, kind, ranked) in _rows)
+          _CatalogRow(
+            title: title,
+            subtitle: subtitle,
+            type: type,
+            kind: kind,
+            ranked: ranked,
+          ),
+        const SizedBox(height: 120),
+      ],
+    );
+
+    return Stack(
+      children: [
+        // The current hero's colours, washed across the whole page.
+        Positioned.fill(
+          child: ValueListenableBuilder<String?>(
+            valueListenable: _ambient,
+            builder: (_, url, _) => AmbientArtwork(url: url),
+          ),
+        ),
+        RefreshIndicator(
+          onRefresh: _refresh,
+          edgeOffset: 40,
+          child: CustomScrollView(
+            controller: _scroll,
+            slivers: [
+              // One box so the rows paint above the hero they overlap
+              // (a viewport paints earlier slivers on top).
+              SliverToBoxAdapter(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    hero.when(
+                      data: (items) => items.isEmpty
+                          ? SizedBox(height: heroH * 0.4)
+                          : HeroCarousel(
+                              items: items,
+                              height: heroH,
+                              scrollOffset: _offset,
+                              bottomInset: overlap,
+                              onChanged: (d) => _ambient.value =
+                                  d.item.backdropUrl ?? d.item.posterUrl,
+                            ),
+                      loading: () => HeroSkeleton(height: heroH),
+                      error: (e, _) => SizedBox(
+                        height: heroH * 0.6,
+                        child: ErrorView(
+                          error: e,
+                          onRetry: () => ref.invalidate(heroItemsProvider),
+                        ),
+                      ),
                     ),
-              loading: () => HeroSkeleton(height: heroH),
-              error: (e, _) => SizedBox(
-                height: heroH * 0.6,
-                child: ErrorView(
-                  error: e,
-                  onRetry: () => ref.invalidate(heroItemsProvider),
+                    Transform.translate(
+                      offset: Offset(0, -overlap),
+                      child: rows,
+                    ),
+                  ],
                 ),
+              ),
+            ],
+          ),
+        ),
+        // Phones have no toolbar: a search capsule floats over the hero.
+        if (!wide)
+          Positioned(
+            top: MediaQuery.paddingOf(context).top + Space.x3,
+            left: context.gutter,
+            right: context.gutter,
+            child: const _PhoneSearchBar(),
+          ),
+      ],
+    );
+  }
+}
+
+class _PhoneSearchBar extends StatelessWidget {
+  const _PhoneSearchBar();
+
+  @override
+  Widget build(BuildContext context) => Row(
+    children: [
+      const Text(
+        'Cinevora',
+        style: TextStyle(
+          fontFamily: 'InterDisplay',
+          fontSize: 22,
+          fontWeight: FontWeight.w700,
+          letterSpacing: -0.6,
+          color: AppColors.label,
+          shadows: [Shadow(color: Color(0x80000000), blurRadius: 12)],
+        ),
+      ),
+      const SizedBox(width: Space.x4),
+      Expanded(
+        child: GestureDetector(
+          onTap: () =>
+              StatefulNavigationShell.of(context).goBranch(Tabs.search),
+          child: Glass(
+            radius: 99,
+            opacity: 0.06,
+            child: SizedBox(
+              height: 42,
+              child: Row(
+                children: [
+                  const SizedBox(width: Space.x4),
+                  const Icon(
+                    Icons.search_rounded,
+                    size: 19,
+                    color: AppColors.textDim,
+                  ),
+                  const SizedBox(width: Space.x2),
+                  Text(
+                    'Search',
+                    style: AppText.callout.copyWith(color: AppColors.textDim),
+                  ),
+                ],
               ),
             ),
           ),
-          if (!hasTmdb) SliverToBoxAdapter(child: const _TmdbBanner()),
-          const SliverToBoxAdapter(child: ContinueWatchingRow()),
-          if (library.isNotEmpty)
-            SliverToBoxAdapter(
-              child: MediaRow(
-                title: 'In your library',
-                items: [for (final e in library.take(20)) e.item],
-              ),
-            ),
-          for (final (title, type, kind) in _rows)
-            SliverToBoxAdapter(
-              child: _CatalogRow(title: title, type: type, kind: kind),
-            ),
-          const SliverToBoxAdapter(child: SizedBox(height: 120)),
-        ],
+        ),
       ),
-    );
-  }
+    ],
+  ).animate().fadeIn(duration: Motion.slow).moveY(begin: -8, end: 0);
 }
 
 class _CatalogRow extends ConsumerWidget {
@@ -117,9 +235,13 @@ class _CatalogRow extends ConsumerWidget {
     required this.title,
     required this.type,
     required this.kind,
+    this.subtitle,
+    this.ranked = false,
   });
 
   final String title;
+  final String? subtitle;
+  final bool ranked;
   final MediaType type;
   final CatalogKind kind;
 
@@ -128,6 +250,8 @@ class _CatalogRow extends ConsumerWidget {
     final data = ref.watch(catalogProvider((type: type, kind: kind, page: 1)));
     return MediaRow(
       title: title,
+      subtitle: subtitle,
+      ranked: ranked,
       items: data.value ?? const [],
       loading: data.isLoading && !data.hasValue,
       error: data.hasError && !data.hasValue ? data.error : null,
@@ -140,25 +264,49 @@ class _TmdbBanner extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Padding(
-    padding: EdgeInsets.fromLTRB(context.gutter, 4, context.gutter, 20),
-    child: Glass(
-      padding: const EdgeInsets.all(16),
-      child: Row(
-        children: [
-          const Icon(Icons.auto_awesome_rounded, color: AppColors.violet),
-          const SizedBox(width: 12),
-          const Expanded(
-            child: Text(
-              'Running on Cinemeta. Add a free TMDB key in Settings for '
-              'cast photos, person pages, logos and better trailers.',
+    padding: EdgeInsets.fromLTRB(context.gutter, 0, context.gutter, Space.x6),
+    child: Align(
+      alignment: Alignment.centerLeft,
+      child: GestureDetector(
+        onTap: () => context.go('/settings'),
+        child: MouseRegion(
+          cursor: SystemMouseCursors.click,
+          child: Glass(
+            radius: 99,
+            opacity: 0.05,
+            padding: const EdgeInsets.symmetric(
+              horizontal: Space.x4,
+              vertical: Space.x2,
+            ),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                const Icon(
+                  Icons.auto_awesome_rounded,
+                  size: 16,
+                  color: AppColors.violet,
+                ),
+                const SizedBox(width: Space.x2),
+                Flexible(
+                  child: Text(
+                    context.isCompact
+                        ? 'Add a TMDB key for cast photos and logos'
+                        : 'Add a free TMDB key in Settings for cast photos, '
+                              'logos and better trailers',
+                    style: AppText.footnote.copyWith(color: AppColors.label),
+                  ),
+                ),
+                const SizedBox(width: Space.x2),
+                const Icon(
+                  Icons.chevron_right_rounded,
+                  size: 18,
+                  color: AppColors.textDim,
+                ),
+              ],
             ),
           ),
-          TextButton(
-            onPressed: () => context.go('/settings'),
-            child: const Text('Add key'),
-          ),
-        ],
+        ),
       ),
     ),
-  ).animate().fadeIn(delay: 300.ms).slideY(begin: 0.2);
+  ).animate().fadeIn(delay: 300.ms);
 }
