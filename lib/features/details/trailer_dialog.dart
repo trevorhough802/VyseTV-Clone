@@ -4,6 +4,9 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:media_kit/media_kit.dart';
 import 'package:media_kit_video/media_kit_video.dart';
 
+import 'package:url_launcher/url_launcher.dart';
+
+import '../../metadata/trailer_playback.dart';
 import '../../metadata/youtube_trailers.dart';
 import '../../widgets/effects.dart';
 import '../../widgets/player_controls.dart';
@@ -56,10 +59,16 @@ class _TrailerDialogState extends ConsumerState<_TrailerDialog> {
       setState(() => _failed = true);
       return;
     }
-    await _player.open(Media(s.video.toString()));
-    if (s.audio != null) {
-      await _player.setAudioTrack(AudioTrack.uri(s.audio.toString()));
-    }
+    await openTrailer(_player, s);
+  }
+
+  Future<void> _openOnYouTube() async {
+    final key = widget.keys.firstOrNull;
+    if (key == null) return;
+    await launchUrl(
+      Uri.parse('https://www.youtube.com/watch?v=$key'),
+      mode: LaunchMode.externalApplication,
+    );
   }
 
   @override
@@ -86,8 +95,37 @@ class _TrailerDialogState extends ConsumerState<_TrailerDialog> {
                     fit: StackFit.expand,
                     children: [
                       if (_failed)
-                        const ErrorView(
-                          error: 'This trailer could not be loaded.',
+                        Center(
+                          child: Column(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              const Icon(
+                                Icons.movie_filter_outlined,
+                                size: 44,
+                                color: Colors.white54,
+                              ),
+                              const SizedBox(height: 14),
+                              const Text(
+                                "YouTube didn't hand over this trailer.",
+                                style: TextStyle(
+                                  color: Colors.white,
+                                  fontSize: 17,
+                                  fontWeight: FontWeight.w600,
+                                ),
+                              ),
+                              const SizedBox(height: 6),
+                              const Text(
+                                'Settings › Diagnostics shows why.',
+                                style: TextStyle(color: Colors.white60),
+                              ),
+                              const SizedBox(height: 20),
+                              FilledButton.icon(
+                                onPressed: _openOnYouTube,
+                                icon: const Icon(Icons.open_in_new_rounded),
+                                label: const Text('Watch on YouTube'),
+                              ),
+                            ],
+                          ),
                         )
                       else
                         Video(controller: _video, controls: NoVideoControls),

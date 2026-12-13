@@ -259,12 +259,24 @@ class _SourcePanelState extends ConsumerState<_SourcePanel> {
                 const LinearProgressIndicator(minHeight: 2)
               else
                 const SizedBox(height: 2),
+              if (!state.noProviders &&
+                  !state.missingImdb &&
+                  !state.providers.values.any(
+                    (p) => p.kind == SourceKind.plugin,
+                  ))
+                _HttpCallout(onOpenSettings: _openSettings),
               Expanded(child: _body(state, visible)),
             ],
           ),
         ),
       ),
     );
+  }
+
+  void _openSettings() {
+    final router = GoRouter.of(context);
+    Navigator.of(context).pop();
+    router.go('/settings');
   }
 
   Widget _body(SourcesState state, List<StreamSource> visible) {
@@ -282,11 +294,7 @@ class _SourcePanelState extends ConsumerState<_SourcePanel> {
             'addon in Settings. TorBox needs an addon or plugin that returns '
             'torrents.',
         action: TextButton(
-          onPressed: () {
-            final router = GoRouter.of(context);
-            Navigator.of(context).pop();
-            router.go('/settings');
-          },
+          onPressed: _openSettings,
           child: const Text('Open Settings'),
         ),
       );
@@ -352,15 +360,27 @@ class _ProviderChip extends StatelessWidget {
         color: AppColors.pink,
       ),
     };
+    final t = status.elapsed;
+    final time = t == null
+        ? ''
+        : t.inMilliseconds < 1000
+        ? ' · ${t.inMilliseconds}ms'
+        : ' · ${(t.inMilliseconds / 1000).toStringAsFixed(1)}s';
+    final kind = switch (status.kind) {
+      SourceKind.addon => 'Stremio addon',
+      SourceKind.plugin => 'HTTP plugin',
+      SourceKind.indexer => 'Torznab indexer',
+    };
     return Tooltip(
-      message: status.error ?? '',
+      message: status.error == null ? kind : '$kind: ${status.error}',
       child: Chip(
         avatar: icon,
         visualDensity: VisualDensity.compact,
-        label: Text(
-          status.state == ProviderState.done ? '$name · ${status.count}' : name,
-          style: const TextStyle(fontSize: 12),
-        ),
+        label: Text(switch (status.state) {
+          ProviderState.done => '$name · ${status.count}$time',
+          ProviderState.failed => '$name$time',
+          ProviderState.loading => name,
+        }, style: const TextStyle(fontSize: 12)),
       ),
     );
   }
@@ -549,6 +569,48 @@ class _Message extends StatelessWidget {
           ?action,
         ],
       ).animate().fadeIn(),
+    ),
+  );
+}
+
+/// Shown when no HTTP plugin providers ran: they are the fallback that
+/// works when addons and TorBox come back empty.
+class _HttpCallout extends StatelessWidget {
+  const _HttpCallout({required this.onOpenSettings});
+  final VoidCallback onOpenSettings;
+
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.fromLTRB(16, 10, 16, 0),
+    child: DecoratedBox(
+      decoration: ShapeDecoration(
+        color: AppColors.surface,
+        shape: RoundedSuperellipseBorder(
+          borderRadius: BorderRadius.circular(Radii.md),
+          side: const BorderSide(color: AppColors.hairline, width: 0.8),
+        ),
+      ),
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(14, 10, 8, 10),
+        child: Row(
+          children: [
+            const Icon(Icons.hub_rounded, size: 20, color: AppColors.textDim),
+            const SizedBox(width: 12),
+            const Expanded(
+              child: Text(
+                'No HTTP sources are set up. Add a plugin repository in '
+                'Settings for direct streams that work without TorBox or '
+                'addons.',
+                style: TextStyle(color: AppColors.textDim, fontSize: 13),
+              ),
+            ),
+            TextButton(
+              onPressed: onOpenSettings,
+              child: const Text('Add plugins'),
+            ),
+          ],
+        ),
+      ),
     ),
   );
 }

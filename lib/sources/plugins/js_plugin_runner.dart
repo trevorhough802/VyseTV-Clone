@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:isolate';
 
 import 'package:dio/dio.dart';
 import 'package:flutter/foundation.dart';
@@ -44,8 +45,58 @@ class JsPluginRunner {
   final Dio _dio;
   static Future<String>? _polyfills;
 
-  static Future<String> _loadPolyfills() =>
+  /// The bundled polyfills; load on the main isolate and pass them to
+  /// [run] when running in a background isolate.
+  static Future<String> loadPolyfills() =>
       _polyfills ??= rootBundle.loadString('assets/js/plugin_runtime.js');
+
+  /// Runs a plugin on a background isolate so slow scripts (HTML parsing,
+  /// crypto) never stall the UI or delay other sources' results. Falls back
+  /// to the UI isolate if the JS engine can't start off the main isolate.
+  static bool _isolateBroken = false;
+  static Future<List<Map<String, dynamic>>> runIsolated(
+    String script, {
+    required String tmdbId,
+    required String mediaType,
+    int? season,
+    int? episode,
+    Duration timeout = const Duration(seconds: 30),
+  }) async {
+    final polyfills = await loadPolyfills();
+    if (!_isolateBroken) {
+      try {
+        return await Isolate.run(
+          () => JsPluginRunner().run(
+            script,
+            tmdbId: tmdbId,
+            mediaType: mediaType,
+            season: season,
+            episode: episode,
+            timeout: timeout,
+            polyfills: polyfills,
+          ),
+          debugName: 'plugin',
+        );
+      } on PluginException {
+        rethrow;
+      } on TimeoutException {
+        rethrow;
+      } catch (e) {
+        // Engine failed to load in the isolate: use the main isolate.
+        _isolateBroken = true;
+        debugPrint('Plugin isolate unavailable, using main isolate: $e');
+      }
+    }
+    return JsPluginRunner().run(
+      script,
+      tmdbId: tmdbId,
+      mediaType: mediaType,
+      season: season,
+      episode: episode,
+      timeout: timeout,
+      polyfills: polyfills,
+    );
+  }
 
   /// JS glue: CommonJS wrapper, bridged fetch/timers, and the entry point.
   static const _bridge = r'''
@@ -164,8 +215,9 @@ class JsPluginRunner {
     int? season,
     int? episode,
     Duration timeout = const Duration(seconds: 30),
+    String? polyfills,
   }) async {
-    final polyfills = await _loadPolyfills();
+    polyfills ??= await loadPolyfills();
     final rt = getJavascriptRuntime(xhr: false);
     var alive = true;
     final done = Completer<Map<String, dynamic>>();

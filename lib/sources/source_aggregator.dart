@@ -10,14 +10,29 @@ import 'models.dart';
 import 'plugins/plugin_repos.dart';
 import 'stremio_addons.dart';
 import 'torbox.dart';
+import 'torznab.dart';
+import 'plugins/js_plugin_runner.dart';
+import '../core/diagnostics.dart';
 
 enum ProviderState { loading, done, failed }
 
+enum SourceKind { addon, plugin, indexer }
+
 class ProviderStatus {
-  const ProviderStatus(this.state, {this.count = 0, this.error});
+  const ProviderStatus(
+    this.state, {
+    this.count = 0,
+    this.error,
+    this.elapsed,
+    this.kind = SourceKind.addon,
+  });
   final ProviderState state;
   final int count;
   final String? error;
+
+  /// How long the source took to answer.
+  final Duration? elapsed;
+  final SourceKind kind;
 }
 
 class SourcesState {
@@ -48,6 +63,7 @@ class SourcesNotifier extends Notifier<SourcesState> {
 
   final _byKey = <String, StreamSource>{};
   final _pluginNames = <String>{};
+  final _kinds = <String, SourceKind>{};
   final _status = <String, ProviderStatus>{};
   bool _disposed = false;
 
@@ -76,16 +92,36 @@ class SourcesNotifier extends Notifier<SourcesState> {
     final torbox = ref.read(torboxProvider);
     final stremio = ref.read(stremioClientProvider);
 
+    final indexers = ref.read(torznabProvider).where((i) => i.enabled);
+    final torznab = ref.read(torznabClientProvider);
     final jobs = <String, Future<List<StreamSource>> Function()>{
       for (final a in addons)
         a.name: () => stremio.streams(a, request.item.type.stremio, id!),
       ..._pluginJobs(),
+      for (final ix in indexers)
+        if (torbox != null) ix.name: () => torznab.search(ix, request),
     };
+    for (final ix in indexers) {
+      _kinds[ix.name] = SourceKind.indexer;
+    }
+    for (final n in _pluginNames) {
+      _kinds[n] = SourceKind.plugin;
+    }
+    diag.log(
+      'Sources',
+      'Searching ${request.label}: ${addons.length} addons, '
+          '${_pluginNames.length} plugins, '
+          '${torbox == null ? 0 : indexers.length} indexers'
+          '${torbox == null ? ' (no TorBox key)' : ''}',
+    );
     if (jobs.isEmpty && id == null) {
       return const SourcesState(missingImdb: true);
     }
     for (final name in jobs.keys) {
-      _status[name] = const ProviderStatus(ProviderState.loading);
+      _status[name] = ProviderStatus(
+        ProviderState.loading,
+        kind: _kinds[name] ?? SourceKind.addon,
+      );
     }
     // Start after build returns so state updates land.
     Future.microtask(() => _run(jobs, torbox));
@@ -104,12 +140,14 @@ class SourcesNotifier extends Notifier<SourcesState> {
     Map<String, Future<List<StreamSource>> Function()> jobs,
     TorboxClient? torbox,
   ) async {
+    final all = Stopwatch()..start();
     await Future.wait(
       jobs.entries.map((e) async {
-        final isPlugin = _pluginNames.contains(e.key);
+        final kind = _kinds[e.key] ?? SourceKind.addon;
+        final sw = Stopwatch()..start();
         try {
           final results = await e.value().timeout(
-            isPlugin ? pluginTimeout : addonTimeout,
+            kind == SourceKind.addon ? addonTimeout : pluginTimeout,
             onTimeout: () => throw TimeoutException('Timed out'),
           );
           if (_disposed) return;
@@ -124,24 +162,58 @@ class SourcesNotifier extends Notifier<SourcesState> {
               existing.cached = true;
             }
           }
-          _status[e.key] = ProviderStatus(ProviderState.done, count: added);
+          _status[e.key] = ProviderStatus(
+            ProviderState.done,
+            count: added,
+            elapsed: sw.elapsed,
+            kind: kind,
+          );
+          diag.log(
+            'Sources',
+            '${e.key} (${kind.name}): ${results.length} results '
+                '($added new) in ${elapsed(sw)}',
+          );
           // Show these results right away; the TorBox cache check only
           // re-ranks them when it answers.
           _emit();
           if (torbox != null && results.any((s) => s.isTorrent)) {
+            final c = Stopwatch()..start();
             await _annotateCache(torbox, results);
+            diag.log('TorBox', 'Cache check for ${e.key} in ${elapsed(c)}');
             _emit();
           }
         } catch (err) {
           if (_disposed) return;
+          final msg = err is TimeoutException
+              ? 'Timed out after ${elapsed(sw)}'
+              : _describe(err);
           _status[e.key] = ProviderStatus(
             ProviderState.failed,
-            error: err is TimeoutException ? 'Timed out' : err.toString(),
+            error: msg,
+            elapsed: sw.elapsed,
+            kind: kind,
           );
+          diag.warn('Sources', '${e.key} (${kind.name}) failed: $msg');
           _emit();
         }
       }),
     );
+    diag.log(
+      'Sources',
+      'All sources answered in ${elapsed(all)}: ${_byKey.length} streams',
+    );
+  }
+
+  static String _describe(Object err) {
+    if (err is DioException) {
+      final code = err.response?.statusCode;
+      return [
+        err.type.name,
+        if (code != null) 'HTTP $code',
+        if (err.message != null) err.message!,
+      ].join(' · ');
+    }
+    return err.toString();
   }
 
   /// Provider scripts from plugin repositories: direct HTTP streams that
@@ -150,7 +222,6 @@ class SourcesNotifier extends Notifier<SourcesState> {
     final type = request.item.type == MediaType.movie ? 'movie' : 'tv';
     final repos = ref.read(pluginReposProvider);
     final cache = ref.read(pluginScriptCacheProvider);
-    final runner = ref.read(jsPluginRunnerProvider);
     final jobs = <String, Future<List<StreamSource>> Function()>{};
     Future<String?>? tmdb;
     for (final repo in repos) {
@@ -169,7 +240,7 @@ class SourcesNotifier extends Notifier<SourcesState> {
           }
           final code = await script;
           return _pluginSlots.run(() async {
-            final raw = await runner.run(
+            final raw = await JsPluginRunner.runIsolated(
               code,
               tmdbId: id,
               mediaType: type,
@@ -233,8 +304,8 @@ class SourcesNotifier extends Notifier<SourcesState> {
           s.cached = cached.contains(s.infoHash);
         }
       }
-    } catch (_) {
-      // Cache check is best effort.
+    } catch (e) {
+      diag.warn('TorBox', 'Cache check failed: ${_describe(e)}');
     }
   }
 

@@ -53,6 +53,7 @@ dependencies:
   package_info_plus: ^10.2.2
   open_filex: ^5.0.0
   archive: ^4.7.1
+  xml: ^6.6.1
 
 dev_dependencies:
   flutter_test:
