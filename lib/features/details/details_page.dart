@@ -184,28 +184,32 @@ class _Header extends ConsumerWidget {
       if (d?.status != null && item.type == MediaType.series) d!.status!,
     ];
 
-    final poster = Container(
-      width: wide ? 232 : 128,
-      decoration: const ShapeDecoration(
-        shape: RoundedSuperellipseBorder(
-          borderRadius: BorderRadius.all(Radius.circular(Radii.lg)),
-        ),
-        shadows: [
-          BoxShadow(
-            color: Color(0x80000000),
-            blurRadius: 40,
-            offset: Offset(0, 14),
-          ),
-        ],
-      ),
-      child: ClipRSuperellipse(
-        borderRadius: BorderRadius.circular(Radii.lg),
-        child: AspectRatio(aspectRatio: 2 / 3, child: NetImage(item.posterUrl)),
-      ),
-    )
-        .animate()
-        .fadeIn(duration: Motion.slow, curve: Motion.emphasized)
-        .moveY(begin: 16, end: 0, curve: Motion.emphasized);
+    final poster =
+        Container(
+              width: wide ? 232 : 128,
+              decoration: const ShapeDecoration(
+                shape: RoundedSuperellipseBorder(
+                  borderRadius: BorderRadius.all(Radius.circular(Radii.lg)),
+                ),
+                shadows: [
+                  BoxShadow(
+                    color: Color(0x80000000),
+                    blurRadius: 40,
+                    offset: Offset(0, 14),
+                  ),
+                ],
+              ),
+              child: ClipRSuperellipse(
+                borderRadius: BorderRadius.circular(Radii.lg),
+                child: AspectRatio(
+                  aspectRatio: 2 / 3,
+                  child: NetImage(item.posterUrl),
+                ),
+              ),
+            )
+            .animate()
+            .fadeIn(duration: Motion.slow, curve: Motion.emphasized)
+            .moveY(begin: 16, end: 0, curve: Motion.emphasized);
 
     final info = Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -339,7 +343,7 @@ class _Header extends ConsumerWidget {
                 label: saved ? 'In library' : 'Add to library',
                 active: saved,
                 onPressed: () => ref
-                    .read(libraryStoreProvider)
+                    .read(libraryActionsProvider)
                     .toggle(details?.item ?? item),
               ),
             ],

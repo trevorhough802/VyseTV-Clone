@@ -244,7 +244,7 @@ class _PosterCardState extends ConsumerState<PosterCard> {
                   right: Space.x2,
                   child: _SaveBadge(
                     saved: saved,
-                    onTap: () => ref.read(libraryStoreProvider).toggle(item),
+                    onTap: () => ref.read(libraryActionsProvider).toggle(item),
                   ),
                 ),
             ],
@@ -442,11 +442,8 @@ class _MediaRowState extends State<MediaRow> {
                     scrollDirection: Axis.horizontal,
                     itemCount: 8,
                     separatorBuilder: (_, _) => const SizedBox(width: Space.x4),
-                    itemBuilder: (_, _) => Skeleton(
-                      width: w,
-                      height: w * 1.5,
-                      radius: Radii.card,
-                    ),
+                    itemBuilder: (_, _) =>
+                        Skeleton(width: w, height: w * 1.5, radius: Radii.card),
                   )
                 : ListView.separated(
                     controller: _scroll,

@@ -6,6 +6,7 @@ import 'package:cinevora/features/library/library_store.dart';
 import 'package:cinevora/metadata/metadata_provider.dart';
 import 'package:cinevora/metadata/metadata_repository.dart';
 import 'package:cinevora/metadata/models.dart';
+import 'package:cinevora/sources/source_aggregator.dart';
 import 'package:cinevora/widgets/media_cards.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -100,6 +101,7 @@ Future<void> pumpApp(WidgetTester tester, Size size) async {
   tester.view.devicePixelRatio = 1;
   addTearDown(tester.view.reset);
 
+  SourcesNotifier.cacheFor = Duration.zero;
   SharedPreferences.setMockInitialValues({'autoplayTrailers': false});
   final prefs = await SharedPreferences.getInstance();
   final db = await databaseFactoryMemory.openDatabase('test-${size.width}');

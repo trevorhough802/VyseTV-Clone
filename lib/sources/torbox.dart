@@ -73,23 +73,28 @@ class TorboxClient {
   Future<Set<String>> checkCached(Iterable<String> hashes) async {
     final list = hashes.map((h) => h.toLowerCase()).toSet().toList();
     final cached = <String>{};
-    for (var i = 0; i < list.length; i += 90) {
-      final chunk = list.sublist(i, (i + 90).clamp(0, list.length));
-      final res = await _dio.get<dynamic>(
-        '$api/torrents/checkcached',
-        queryParameters: {'hash': chunk.join(','), 'format': 'object'},
-      );
-      final data = _ok(res)['data'];
-      if (data is Map) {
-        cached.addAll(data.keys.map((k) => '$k'.toLowerCase()));
-      } else if (data is List) {
-        for (final e in data) {
-          if (e is Map && e['hash'] != null) {
-            cached.add('${e['hash']}'.toLowerCase());
+    final chunks = [
+      for (var i = 0; i < list.length; i += 90)
+        list.sublist(i, (i + 90).clamp(0, list.length)),
+    ];
+    await Future.wait(
+      chunks.map((chunk) async {
+        final res = await _dio.get<dynamic>(
+          '$api/torrents/checkcached',
+          queryParameters: {'hash': chunk.join(','), 'format': 'object'},
+        );
+        final data = _ok(res)['data'];
+        if (data is Map) {
+          cached.addAll(data.keys.map((k) => '$k'.toLowerCase()));
+        } else if (data is List) {
+          for (final e in data) {
+            if (e is Map && e['hash'] != null) {
+              cached.add('${e['hash']}'.toLowerCase());
+            }
           }
         }
-      }
-    }
+      }),
+    );
     return cached;
   }
 

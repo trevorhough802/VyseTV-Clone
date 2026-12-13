@@ -36,7 +36,7 @@ class _LibraryPageState extends ConsumerState<LibraryPage> {
 
   @override
   Widget build(BuildContext context) {
-        final all = ref.watch(libraryProvider).value ?? const <LibraryEntry>[];
+    final all = ref.watch(libraryProvider).value ?? const <LibraryEntry>[];
     final entries = all
         .where((e) => _type == null || e.item.type == _type)
         .toList();

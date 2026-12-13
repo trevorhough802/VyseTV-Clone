@@ -147,7 +147,9 @@ class SortMenu<T> extends StatelessWidget {
                   child: Text(
                     labelOf(o),
                     style: AppText.callout.copyWith(
-                      fontWeight: o == value ? FontWeight.w600 : FontWeight.w500,
+                      fontWeight: o == value
+                          ? FontWeight.w600
+                          : FontWeight.w500,
                     ),
                   ),
                 ),

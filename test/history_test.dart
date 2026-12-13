@@ -1,3 +1,5 @@
+import 'package:cinevora/core/settings.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:cinevora/features/history/history_store.dart';
 import 'package:cinevora/features/library/library_store.dart';
 import 'package:cinevora/metadata/models.dart';
@@ -48,8 +50,13 @@ void main() {
 
   test('store round trip and continue watching', () async {
     final db = await databaseFactoryMemory.openDatabase('h');
+    SharedPreferences.setMockInitialValues({});
+    final prefs = await SharedPreferences.getInstance();
     final c = ProviderContainer(
-      overrides: [databaseProvider.overrideWithValue(db)],
+      overrides: [
+        databaseProvider.overrideWithValue(db),
+        sharedPrefsProvider.overrideWithValue(prefs),
+      ],
     );
     addTearDown(c.dispose);
     final store = c.read(historyStoreProvider);

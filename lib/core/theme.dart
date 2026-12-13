@@ -168,17 +168,18 @@ abstract final class AppText {
 
 /// [googleFonts] is kept for API compatibility; fonts are bundled now.
 ThemeData buildTheme({bool googleFonts = true}) {
-  final scheme = ColorScheme.fromSeed(
-    seedColor: AppColors.violet,
-    brightness: Brightness.dark,
-  ).copyWith(
-    surface: AppColors.surface,
-    primary: AppColors.violet,
-    onPrimary: Colors.white,
-    secondary: AppColors.cyan,
-    surfaceContainerHighest: AppColors.surfaceHigh,
-    outlineVariant: AppColors.separator,
-  );
+  final scheme =
+      ColorScheme.fromSeed(
+        seedColor: AppColors.violet,
+        brightness: Brightness.dark,
+      ).copyWith(
+        surface: AppColors.surface,
+        primary: AppColors.violet,
+        onPrimary: Colors.white,
+        secondary: AppColors.cyan,
+        surfaceContainerHighest: AppColors.surfaceHigh,
+        outlineVariant: AppColors.separator,
+      );
   final base = ThemeData(
     useMaterial3: true,
     brightness: Brightness.dark,

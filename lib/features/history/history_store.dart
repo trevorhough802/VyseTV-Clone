@@ -3,6 +3,7 @@ import 'package:sembast/sembast_io.dart';
 
 import '../../metadata/models.dart';
 import '../../sources/models.dart';
+import '../../sync/simkl.dart';
 import '../library/library_store.dart';
 
 /// Playback progress for one movie or episode.
@@ -15,9 +16,15 @@ class WatchProgress {
     this.season,
     this.episode,
     this.episodeTitle,
+    this.remoteId,
   });
 
   final MediaItem item;
+
+  /// Simkl playback id when this entry came from Simkl (only a percentage
+  /// is known then, not real times).
+  final int? remoteId;
+  bool get isRemote => remoteId != null;
   final int? season;
   final int? episode;
   final String? episodeTitle;
@@ -113,10 +120,9 @@ final progressMapProvider = Provider<Map<String, WatchProgress>>((ref) {
   return {for (final p in all) p.key: p};
 });
 
-/// Continue watching: the latest unfinished entry per show or movie.
-/// A finished episode is replaced by "next episode" only when the player
-/// saved the next one, so we simply skip finished entries here.
-final continueWatchingProvider = Provider<List<WatchProgress>>((ref) {
+/// Continue watching from local history: the latest unfinished entry per
+/// show or movie.
+final localContinueWatchingProvider = Provider<List<WatchProgress>>((ref) {
   final all = ref.watch(historyProvider).value ?? const [];
   final seen = <String>{};
   final out = <WatchProgress>[];
@@ -125,4 +131,24 @@ final continueWatchingProvider = Provider<List<WatchProgress>>((ref) {
     if (!p.watched && p.position.inSeconds > 15) out.add(p);
   }
   return out;
+});
+
+/// Continue watching. With Simkl connected it comes from Simkl's paused
+/// playbacks (so it follows the user across devices); anything played here
+/// more recently than Simkl knows about is merged in on top.
+final continueWatchingProvider = Provider<List<WatchProgress>>((ref) {
+  final local = ref.watch(localContinueWatchingProvider);
+  if (!ref.watch(simklConnectedProvider)) return local;
+  final remote = ref.watch(simklPlaybackProvider).value;
+  if (remote == null) return local;
+  final byShow = <String, WatchProgress>{};
+  for (final p in remote) {
+    byShow.putIfAbsent(p.item.key, () => p);
+  }
+  for (final p in local) {
+    final r = byShow[p.item.key];
+    if (r == null || p.updatedAt.isAfter(r.updatedAt)) byShow[p.item.key] = p;
+  }
+  return byShow.values.toList()
+    ..sort((a, b) => b.updatedAt.compareTo(a.updatedAt));
 });

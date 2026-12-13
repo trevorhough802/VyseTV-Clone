@@ -49,7 +49,6 @@ enum _TrailerState { none, loading, playing, failed }
 class _HeroCarouselState extends ConsumerState<HeroCarousel>
     with TickerProviderStateMixin {
   static const _slideNoTrailer = Duration(seconds: 9);
-  static const _maxTrailer = Duration(seconds: 50);
 
   Player? _player;
   VideoController? _video;
@@ -64,7 +63,8 @@ class _HeroCarouselState extends ConsumerState<HeroCarousel>
   late final AnimationController _progress =
       AnimationController(vsync: this, duration: _slideNoTrailer)
         ..addStatusListener((s) {
-          if (s == AnimationStatus.completed) _next();
+          // While a trailer plays its end (not this timer) advances.
+          if (s == AnimationStatus.completed && !_videoVisible) _next();
         });
 
   final _mouse = ValueNotifier(Offset.zero);
@@ -97,8 +97,12 @@ class _HeroCarouselState extends ConsumerState<HeroCarousel>
     if (active != _active) {
       _active = active;
       if (active) {
-        if (_trailer != _TrailerState.none) _player?.play();
-        _progress.forward();
+        if (_trailer == _TrailerState.playing ||
+            _trailer == _TrailerState.loading) {
+          _player?.play();
+        } else {
+          _progress.forward();
+        }
       } else {
         _player?.pause();
         _progress.stop();
@@ -121,11 +125,13 @@ class _HeroCarouselState extends ConsumerState<HeroCarousel>
       // shows an empty or half-sized texture.
       ..add(
         p.stream.position.listen((pos) {
+          if (!mounted) return;
           if (_trailer == _TrailerState.loading &&
               pos > const Duration(milliseconds: 350) &&
-              p.state.width != null &&
-              mounted) {
+              (p.state.width != null || pos > const Duration(seconds: 2))) {
             _showVideo();
+          } else if (_videoVisible) {
+            _progress.value = _trailerFraction;
           }
         }),
       )
@@ -144,9 +150,17 @@ class _HeroCarouselState extends ConsumerState<HeroCarousel>
       )
       ..add(
         p.stream.error.listen((e) {
+          // A broken stream mid-play: move on rather than sit frozen.
+          if (_videoVisible && mounted && _active) _next();
+        }),
+      )
+      ..add(
+        p.stream.error.listen((e) {
           debugPrint('Hero trailer: $e');
           if (_trailer == _TrailerState.loading && mounted) {
+            _trailerTimeout?.cancel();
             setState(() => _trailer = _TrailerState.failed);
+            if (_active) _progress.forward();
           }
         }),
       );
@@ -158,13 +172,32 @@ class _HeroCarouselState extends ConsumerState<HeroCarousel>
   void _showVideo() {
     _trailerTimeout?.cancel();
     setState(() => _trailer = _TrailerState.playing);
-    final dur = _player?.state.duration ?? Duration.zero;
-    final slide = dur > const Duration(seconds: 5) && dur < _maxTrailer
-        ? dur
-        : _maxTrailer;
-    _progress
-      ..duration = slide
-      ..forward(from: 0);
+    // The slide now lasts exactly as long as the trailer: the indicator
+    // follows playback and the carousel moves on when the trailer ends.
+    _progress.stop();
+    _progress.value = _trailerFraction;
+  }
+
+  double get _trailerFraction {
+    final p = _player?.state;
+    if (p == null || p.duration <= Duration.zero) return 0;
+    return (p.position.inMilliseconds / p.duration.inMilliseconds).clamp(
+      0.0,
+      1.0,
+    );
+  }
+
+  /// Resolves trailers for the next couple of slides in the background so
+  /// they start instantly when their turn comes.
+  void _prefetch() {
+    if (!ref.read(settingsProvider).autoplayTrailers) return;
+    final yt = ref.read(youtubeTrailersProvider);
+    for (var k = 1; k <= 2 && k < widget.items.length; k++) {
+      final next = widget.items[(_index + k) % widget.items.length];
+      if (next.trailerYoutubeKeys.isNotEmpty) {
+        yt.resolveFirst(next.trailerYoutubeKeys).ignore();
+      }
+    }
   }
 
   void _startSlide() {
@@ -176,38 +209,43 @@ class _HeroCarouselState extends ConsumerState<HeroCarousel>
     _kenBurns.forward(from: 0);
     _progress
       ..duration = _slideNoTrailer
-      ..forward(from: 0);
+      ..value = 0;
 
     final settings = ref.read(settingsProvider);
     if (!settings.autoplayTrailers || _current.trailerYoutubeKeys.isEmpty) {
+      if (_active) _progress.forward();
+      _prefetch();
       return;
     }
     _trailer = _TrailerState.loading;
+
+    // Hold the slide while the trailer is found and buffers (the old timer
+    // ran out first on slow lookups, so most trailers never got to play),
+    // but give up after a while and fall back to the backdrop timer.
+    void giveUp() {
+      if (!mounted || token != _loadToken || _videoVisible) return;
+      _player?.stop();
+      setState(() => _trailer = _TrailerState.failed);
+      if (_active) _progress.forward();
+    }
+
+    _trailerTimeout = Timer(const Duration(seconds: 20), giveUp);
+    final resolving = ref
+        .read(youtubeTrailersProvider)
+        .resolveFirst(_current.trailerYoutubeKeys);
     // Let the backdrop breathe before the trailer takes over.
-    _trailerDelay = Timer(const Duration(milliseconds: 1400), () async {
-      final stream = await ref
-          .read(youtubeTrailersProvider)
-          .resolveFirst(_current.trailerYoutubeKeys);
+    _trailerDelay = Timer(const Duration(milliseconds: 1200), () async {
+      final stream = await resolving;
       if (!mounted || token != _loadToken) return;
-      if (stream == null) {
-        setState(() => _trailer = _TrailerState.failed);
-        return;
-      }
+      if (stream == null) return giveUp();
       setState(() => _aspect = stream.aspectRatio);
       final player = _ensurePlayer();
       await player.open(Media(stream.video.toString()), play: _active);
+      if (!mounted || token != _loadToken) return;
       if (stream.audio != null) {
         await player.setAudioTrack(AudioTrack.uri(stream.audio.toString()));
       }
-      // Hold the slide while it buffers, but don't wait forever.
-      _progress.stop();
-      _trailerTimeout = Timer(const Duration(seconds: 12), () {
-        if (mounted && token == _loadToken && !_videoVisible) {
-          player.stop();
-          setState(() => _trailer = _TrailerState.failed);
-          if (_active) _progress.forward();
-        }
-      });
+      _prefetch();
     });
   }
 
@@ -322,10 +360,8 @@ class _HeroCarouselState extends ConsumerState<HeroCarousel>
                     switchOutCurve: Motion.exit,
                     // Fill the hero: the default layout would let a wide
                     // image shrink to its own aspect on tall screens.
-                    layoutBuilder: (cur, prev) => Stack(
-                      fit: StackFit.expand,
-                      children: [...prev, ?cur],
-                    ),
+                    layoutBuilder: (cur, prev) =>
+                        Stack(fit: StackFit.expand, children: [...prev, ?cur]),
                     transitionBuilder: (c, a) => FadeTransition(
                       opacity: a,
                       child: ScaleTransition(
@@ -454,7 +490,7 @@ class _HeroCarouselState extends ConsumerState<HeroCarousel>
                       trailer: _trailer,
                       onToggleMute: _toggleMute,
                       onToggleSaved: () =>
-                          ref.read(libraryStoreProvider).toggle(item),
+                          ref.read(libraryActionsProvider).toggle(item),
                     ),
                   ),
                 ),
@@ -575,7 +611,9 @@ class _HeroCopy extends StatelessWidget {
                 overflow: TextOverflow.ellipsis,
                 style: compact
                     ? AppText.largeTitle
-                    : AppText.hero.copyWith(fontSize: context.width > 1300 ? 60 : 50),
+                    : AppText.hero.copyWith(
+                        fontSize: context.width > 1300 ? 60 : 50,
+                      ),
               )
               .animate()
               .fadeIn(delay: 60.ms, duration: Motion.slow, curve: ease)
@@ -596,9 +634,7 @@ class _HeroCopy extends StatelessWidget {
             ],
             Text(
               [...meta, ...item.genres.take(compact ? 2 : 3)].join('  ·  '),
-              style: AppText.callout.copyWith(
-                color: const Color(0xCCFFFFFF),
-              ),
+              style: AppText.callout.copyWith(color: const Color(0xCCFFFFFF)),
             ),
           ],
         ).animate().fadeIn(delay: 120.ms, duration: Motion.slow, curve: ease),
@@ -843,9 +879,7 @@ class _ThumbState extends State<_Thumb> {
                       widthFactor: widget.progress.value,
                       child: Container(
                         height: 3,
-                        decoration: const BoxDecoration(
-                          color: Colors.white,
-                        ),
+                        decoration: const BoxDecoration(color: Colors.white),
                       ),
                     ),
                   ),

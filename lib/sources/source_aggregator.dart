@@ -47,12 +47,22 @@ class SourcesNotifier extends Notifier<SourcesState> {
   final StreamRequest request;
 
   final _byKey = <String, StreamSource>{};
+  final _pluginNames = <String>{};
   final _status = <String, ProviderStatus>{};
   bool _disposed = false;
 
   @override
   SourcesState build() {
     ref.onDispose(() => _disposed = true);
+    // Keep results for a few minutes so reopening the picker (or coming
+    // back from the player) is instant instead of searching again.
+    final link = ref.keepAlive();
+    Timer? release;
+    ref.onCancel(() {
+      if (cacheFor == Duration.zero) return link.close();
+      release = Timer(cacheFor, link.close);
+    });
+    ref.onResume(() => release?.cancel());
     final id = request.stremioId;
     final addons = id == null
         ? const []
@@ -82,14 +92,26 @@ class SourcesNotifier extends Notifier<SourcesState> {
     return SourcesState(providers: Map.of(_status));
   }
 
+  /// How long one addon or plugin may take before it is marked as timed
+  /// out. Results from everyone else keep arriving in the meantime.
+  /// How long results stay cached after the picker closes.
+  static Duration cacheFor = const Duration(minutes: 10);
+
+  static const addonTimeout = Duration(seconds: 15);
+  static const pluginTimeout = Duration(seconds: 20);
+
   Future<void> _run(
     Map<String, Future<List<StreamSource>> Function()> jobs,
     TorboxClient? torbox,
   ) async {
     await Future.wait(
       jobs.entries.map((e) async {
+        final isPlugin = _pluginNames.contains(e.key);
         try {
-          final results = await e.value();
+          final results = await e.value().timeout(
+            isPlugin ? pluginTimeout : addonTimeout,
+            onTimeout: () => throw TimeoutException('Timed out'),
+          );
           if (_disposed) return;
           var added = 0;
           for (final s in results) {
@@ -103,17 +125,21 @@ class SourcesNotifier extends Notifier<SourcesState> {
             }
           }
           _status[e.key] = ProviderStatus(ProviderState.done, count: added);
-          if (torbox != null) {
+          // Show these results right away; the TorBox cache check only
+          // re-ranks them when it answers.
+          _emit();
+          if (torbox != null && results.any((s) => s.isTorrent)) {
             await _annotateCache(torbox, results);
+            _emit();
           }
         } catch (err) {
           if (_disposed) return;
           _status[e.key] = ProviderStatus(
             ProviderState.failed,
-            error: err.toString(),
+            error: err is TimeoutException ? 'Timed out' : err.toString(),
           );
+          _emit();
         }
-        _emit();
       }),
     );
   }
@@ -132,21 +158,28 @@ class SourcesNotifier extends Notifier<SourcesState> {
         if (!repo.isEnabled(s) || !s.supportedTypes.contains(type)) continue;
         var name = s.name;
         if (jobs.containsKey(name)) name = '$name (${repo.name})';
-        jobs[name] = () => _pluginSlots.run(() async {
+        _pluginNames.add(name);
+        jobs[name] = () async {
+          // Download the script and look up the TMDB id before taking a
+          // slot, so slots are only held while scripts actually run.
+          final script = cache.get(repo.scriptUrl(s));
           final id = await (tmdb ??= _tmdbId());
           if (id == null) {
             throw StateError('Needs a TMDB id (add a TMDB key in Settings)');
           }
-          final code = await cache.get(repo.scriptUrl(s));
-          final raw = await runner.run(
-            code,
-            tmdbId: id,
-            mediaType: type,
-            season: request.season,
-            episode: request.episode,
-          );
-          return pluginStreamsToSources(s.name, raw);
-        });
+          final code = await script;
+          return _pluginSlots.run(() async {
+            final raw = await runner.run(
+              code,
+              tmdbId: id,
+              mediaType: type,
+              season: request.season,
+              episode: request.episode,
+              timeout: pluginTimeout,
+            );
+            return pluginStreamsToSources(s.name, raw);
+          });
+        };
       }
     }
     return jobs;
@@ -159,16 +192,24 @@ class SourcesNotifier extends Notifier<SourcesState> {
     if (imdb == null) return null;
     final meta = ref.read(metadataProvider);
     if (meta is TmdbClient) {
-      final found = await meta.findByImdb(imdb);
+      final found = await meta
+          .findByImdb(imdb)
+          .timeout(const Duration(seconds: 8), onTimeout: () => null);
       if (found != null && found.id.startsWith('tmdb:')) {
         return found.id.substring(5);
       }
     }
     // Cinemeta records carry the TMDB id for most titles.
     try {
-      final r = await Dio().get<Map<String, dynamic>>(
-        'https://v3-cinemeta.strem.io/meta/${item.type.stremio}/$imdb.json',
-      );
+      final r =
+          await Dio(
+            BaseOptions(
+              connectTimeout: const Duration(seconds: 6),
+              receiveTimeout: const Duration(seconds: 8),
+            ),
+          ).get<Map<String, dynamic>>(
+            'https://v3-cinemeta.strem.io/meta/${item.type.stremio}/$imdb.json',
+          );
       final v = (r.data?['meta'] as Map?)?['moviedb_id'];
       return v?.toString();
     } catch (_) {
@@ -228,7 +269,9 @@ class _Slots {
   }
 }
 
-final _pluginSlots = _Slots(4);
+/// Scripts mostly wait on the network, so a generous cap keeps them from
+/// queueing behind each other without flooding the UI isolate.
+final _pluginSlots = _Slots(10);
 
 final sourcesProvider = NotifierProvider.autoDispose
     .family<SourcesNotifier, SourcesState, StreamRequest>(SourcesNotifier.new);

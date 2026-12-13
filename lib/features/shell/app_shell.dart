@@ -24,9 +24,8 @@ const _dests = [
 ];
 
 /// Sidebar width for the current window, 0 on phones.
-double sidebarWidth(BuildContext context) => !context.isWide
-    ? 0
-    : (context.isExpandedNav ? 236 : 84);
+double sidebarWidth(BuildContext context) =>
+    !context.isWide ? 0 : (context.isExpandedNav ? 236 : 84);
 
 /// The five top-level tabs: a floating material sidebar on desktop
 /// (labels when there's room, icons otherwise) and a floating tab bar on

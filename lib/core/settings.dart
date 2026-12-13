@@ -16,7 +16,11 @@ class AppSettings {
     this.discordEnabled = true,
     this.discordClientId = '',
     this.autoUpdate = true,
+    this.simklClientId = '',
   });
+
+  /// Simkl AUTH V2 client id (simkl.com/settings/developer).
+  final String simklClientId;
 
   /// TMDB v3 API key or v4 read token. Empty means use Cinemeta.
   final String tmdbKey;
@@ -47,6 +51,7 @@ class AppSettings {
     bool? discordEnabled,
     String? discordClientId,
     bool? autoUpdate,
+    String? simklClientId,
   }) => AppSettings(
     tmdbKey: tmdbKey ?? this.tmdbKey,
     torboxKey: torboxKey ?? this.torboxKey,
@@ -56,6 +61,7 @@ class AppSettings {
     discordEnabled: discordEnabled ?? this.discordEnabled,
     discordClientId: discordClientId ?? this.discordClientId,
     autoUpdate: autoUpdate ?? this.autoUpdate,
+    simklClientId: simklClientId ?? this.simklClientId,
   );
 }
 
@@ -82,6 +88,7 @@ class SettingsNotifier extends Notifier<AppSettings> {
       discordEnabled: p.getBool('discordEnabled') ?? true,
       discordClientId: p.getString('discordClientId') ?? _envDiscord,
       autoUpdate: p.getBool('autoUpdate') ?? true,
+      simklClientId: p.getString('simklClientId') ?? '',
     );
   }
 
@@ -118,6 +125,11 @@ class SettingsNotifier extends Notifier<AppSettings> {
   void setAutoUpdate(bool v) {
     _p.setBool('autoUpdate', v);
     state = state.copyWith(autoUpdate: v);
+  }
+
+  void setSimklClientId(String v) {
+    _p.setString('simklClientId', v.trim());
+    state = state.copyWith(simklClientId: v.trim());
   }
 
   void setReduceMotion(bool v) {
