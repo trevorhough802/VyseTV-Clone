@@ -8,6 +8,7 @@ import '../../metadata/models.dart';
 import '../../widgets/controls.dart';
 import '../../widgets/effects.dart';
 import '../../widgets/media_cards.dart';
+import 'coming_up.dart';
 import 'library_store.dart';
 
 enum _Sort {
@@ -33,6 +34,7 @@ class LibraryPage extends ConsumerStatefulWidget {
 class _LibraryPageState extends ConsumerState<LibraryPage> {
   MediaType? _type;
   _Sort _sort = _Sort.recent;
+  bool _comingUp = false;
 
   @override
   Widget build(BuildContext context) {
@@ -98,19 +100,28 @@ class _LibraryPageState extends ConsumerState<LibraryPage> {
                             ])
                               Pill(
                                 label: label,
-                                selected: _type == type,
-                                onTap: () => setState(() => _type = type),
+                                selected: !_comingUp && _type == type,
+                                onTap: () => setState(() {
+                                  _type = type;
+                                  _comingUp = false;
+                                }),
                               ),
+                            Pill(
+                              label: 'Coming up',
+                              selected: _comingUp,
+                              onTap: () => setState(() => _comingUp = true),
+                            ),
                           ],
                         ),
                       ),
-                      SortMenu<_Sort>(
-                        value: _sort,
-                        options: _Sort.values,
-                        labelOf: (s) => s.label,
-                        iconOf: (s) => s.icon,
-                        onChanged: (s) => setState(() => _sort = s),
-                      ),
+                      if (!_comingUp)
+                        SortMenu<_Sort>(
+                          value: _sort,
+                          options: _Sort.values,
+                          labelOf: (s) => s.label,
+                          iconOf: (s) => s.icon,
+                          onChanged: (s) => setState(() => _sort = s),
+                        ),
                     ],
                   ),
                 ],
@@ -118,7 +129,9 @@ class _LibraryPageState extends ConsumerState<LibraryPage> {
             ),
           ),
         ),
-        if (entries.isEmpty)
+        if (_comingUp)
+          const ComingUpSliver()
+        else if (entries.isEmpty)
           SliverFillRemaining(
             hasScrollBody: false,
             child: Center(

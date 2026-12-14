@@ -249,6 +249,21 @@ class TmdbClient implements MetadataProvider {
         type,
       ),
       franchise: franchiseRefFrom(j),
+      lastAired: _episode(j['last_episode_to_air']),
+      nextAired: _episode(j['next_episode_to_air']),
+    );
+  }
+
+  static Episode? _episode(Object? e) {
+    if (e is! Map || e['season_number'] is! int) return null;
+    return Episode(
+      season: e['season_number'] as int,
+      episode: e['episode_number'] as int? ?? 0,
+      title: e['name'] as String? ?? 'Episode ${e['episode_number']}',
+      overview: e['overview'] as String?,
+      stillUrl: still(e['still_path'] as String?),
+      airDate: DateTime.tryParse(e['air_date'] as String? ?? ''),
+      runtime: e['runtime'] as int?,
     );
   }
 

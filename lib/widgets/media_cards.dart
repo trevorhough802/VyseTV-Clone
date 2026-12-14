@@ -5,6 +5,7 @@ import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../core/theme.dart';
+import '../features/library/episode_tracker.dart';
 import '../features/library/library_store.dart';
 import '../metadata/models.dart';
 import 'effects.dart';
@@ -130,6 +131,9 @@ class _PosterCardState extends ConsumerState<PosterCard> {
     final saved = ref.watch(
       libraryKeysProvider.select((k) => k.contains(item.key)),
     );
+    final waiting = item.type == MediaType.series
+        ? ref.watch(newEpisodeCountsProvider.select((m) => m[item.key] ?? 0))
+        : 0;
     final radius = BorderRadius.circular(Radii.card);
 
     final card = AnimatedContainer(
@@ -257,6 +261,12 @@ class _PosterCardState extends ConsumerState<PosterCard> {
                   ),
                 ),
               ),
+              if (waiting > 0)
+                Positioned(
+                  top: Space.x2,
+                  left: Space.x2,
+                  child: _NewCountDot(waiting),
+                ),
               if (saved || _hot)
                 Positioned(
                   top: Space.x2,
@@ -327,6 +337,41 @@ class _PosterCardState extends ConsumerState<PosterCard> {
       ),
     );
   }
+}
+
+/// Count of new episodes waiting, as a small glowing ice dot.
+class _NewCountDot extends StatelessWidget {
+  const _NewCountDot(this.count);
+  final int count;
+
+  @override
+  Widget build(BuildContext context) => Semantics(
+    label: '$count new episode${count == 1 ? '' : 's'}',
+    child: Container(
+      constraints: const BoxConstraints(minWidth: 22),
+      height: 22,
+      padding: const EdgeInsets.symmetric(horizontal: 6),
+      alignment: Alignment.center,
+      decoration: BoxDecoration(
+        color: AppColors.ice,
+        borderRadius: BorderRadius.circular(Radii.pill),
+        boxShadow: [
+          BoxShadow(
+            color: AppColors.ice.withValues(alpha: 0.7),
+            blurRadius: 12,
+          ),
+        ],
+      ),
+      child: Text(
+        count > 99 ? '99+' : '$count',
+        style: AppText.footnote.copyWith(
+          color: AppColors.background,
+          fontSize: 11.5,
+          fontWeight: FontWeight.w700,
+        ),
+      ),
+    ),
+  );
 }
 
 class _SaveBadge extends StatelessWidget {

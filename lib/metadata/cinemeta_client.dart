@@ -198,6 +198,7 @@ class CinemetaClient implements MetadataProvider {
         );
 
     final seasonNumbers = {for (final e in episodes) e.season}.toList()..sort();
+    final aired = airedBounds(episodes, DateTime.now());
 
     return MediaDetails(
       item: item,
@@ -217,6 +218,8 @@ class CinemetaClient implements MetadataProvider {
           ),
       ],
       episodes: episodes,
+      lastAired: aired.last,
+      nextAired: aired.next,
     );
   }
 
