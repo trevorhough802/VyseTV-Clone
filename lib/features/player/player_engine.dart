@@ -268,9 +268,22 @@ class PlayerWarmup {
       warmSoon(Duration.zero);
     });
   }
+
+  /// Cancels pending timers and frees any spare or preloaded engine.
+  void dispose() {
+    _warmTimer?.cancel();
+    _dropTimer?.cancel();
+    _spare?.dispose();
+    _prepared?.dispose();
+    _spare = null;
+    _prepared = null;
+    _preparedUrl = null;
+  }
 }
 
 final playerWarmupProvider = Provider<PlayerWarmup>((ref) {
   final w = PlayerWarmup(() => ref.read(playerPrefsProvider));
+  // Timers must not fire into a disposed ref (and engines must not leak).
+  ref.onDispose(w.dispose);
   return w;
 });

@@ -10,6 +10,7 @@ import 'package:cinevora/sources/source_aggregator.dart';
 import 'package:cinevora/widgets/effects.dart';
 import 'package:cinevora/widgets/media_cards.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:sembast/sembast_memory.dart';
@@ -107,6 +108,7 @@ Future<void> pumpApp(
   Size size, {
   bool withAddons = false,
   List<String> recentSearches = const [],
+  List<Override> overrides = const [],
 }) async {
   tester.view.physicalSize = size;
   tester.view.devicePixelRatio = 1;
@@ -165,6 +167,7 @@ Future<void> pumpApp(
         sharedPrefsProvider.overrideWithValue(prefs),
         databaseProvider.overrideWithValue(db),
         metadataProvider.overrideWithValue(FakeMetadata()),
+        ...overrides,
         franchiseProvider.overrideWith(
           (ref, d) async => Franchise(
             name: 'Marvel Cinematic Universe',

@@ -58,11 +58,16 @@ enum StreamQuality {
 
   static StreamQuality parse(String text) {
     final t = text.toLowerCase();
+    // Cam rips first: "1080p HDCAM" is still a cam. A ".ts" file
+    // extension (HLS segments) is not a telesync.
+    if (RegExp(r'\bcam(rip)?\b|hdcam|telesync|\bhdts\b|(?<!\.)\bts\b')
+        .hasMatch(t)) {
+      return cam;
+    }
     if (RegExp(r'2160p|\b4k\b|\buhd\b').hasMatch(t)) return uhd;
     if (t.contains('1080')) return fhd;
     if (t.contains('720')) return hd;
     if (RegExp(r'480p|360p|\bsd\b').hasMatch(t)) return sd;
-    if (RegExp(r'\bcam\b|\bts\b|telesync|hdcam').hasMatch(t)) return cam;
     return unknown;
   }
 }
