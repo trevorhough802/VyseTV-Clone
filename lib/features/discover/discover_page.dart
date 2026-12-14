@@ -427,8 +427,9 @@ class TypeToggle extends StatelessWidget {
     return Container(
       padding: const EdgeInsets.all(3),
       decoration: BoxDecoration(
-        color: Colors.white.withValues(alpha: 0.08),
-        borderRadius: BorderRadius.circular(10),
+        color: Colors.black.withValues(alpha: 0.3),
+        borderRadius: BorderRadius.circular(99),
+        border: Border.all(color: Colors.white.withValues(alpha: 0.08)),
       ),
       child: SizedBox(
         width: w * 2,
@@ -445,13 +446,13 @@ class TypeToggle extends StatelessWidget {
                 width: w,
                 height: 30,
                 decoration: BoxDecoration(
-                  color: const Color(0xFF5A5A63),
-                  borderRadius: BorderRadius.circular(8),
-                  boxShadow: const [
+                  color: Colors.white,
+                  borderRadius: BorderRadius.circular(99),
+                  boxShadow: [
                     BoxShadow(
-                      color: Color(0x40000000),
-                      blurRadius: 6,
-                      offset: Offset(0, 2),
+                      color: AppColors.ice.withValues(alpha: 0.45),
+                      blurRadius: 16,
+                      spreadRadius: -3,
                     ),
                   ],
                 ),
@@ -474,7 +475,7 @@ class TypeToggle extends StatelessWidget {
                               fontSize: 13,
                               fontWeight: FontWeight.w600,
                               color: t == value
-                                  ? AppColors.label
+                                  ? Colors.black
                                   : AppColors.textDim,
                             ),
                           ),

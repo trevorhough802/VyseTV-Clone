@@ -7,6 +7,7 @@ import 'package:cinevora/metadata/metadata_provider.dart';
 import 'package:cinevora/metadata/metadata_repository.dart';
 import 'package:cinevora/metadata/models.dart';
 import 'package:cinevora/sources/source_aggregator.dart';
+import 'package:cinevora/widgets/effects.dart';
 import 'package:cinevora/widgets/media_cards.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -81,6 +82,11 @@ class FakeMetadata implements MetadataProvider {
           ]
         : const [],
     recommendations: [item(5, type)],
+    franchise: const FranchiseRef(
+      collectionId: 1,
+      universeName: 'Marvel Cinematic Universe',
+      keywordId: 1,
+    ),
   );
 
   @override
@@ -96,7 +102,11 @@ class FakeMetadata implements MetadataProvider {
   );
 }
 
-Future<void> pumpApp(WidgetTester tester, Size size) async {
+Future<void> pumpApp(
+  WidgetTester tester,
+  Size size, {
+  bool withAddons = false,
+}) async {
   tester.view.physicalSize = size;
   tester.view.devicePixelRatio = 1;
   addTearDown(tester.view.reset);
@@ -118,12 +128,51 @@ Future<void> pumpApp(WidgetTester tester, Size size) async {
     ),
   );
 
+  if (withAddons) {
+    await tester.runAsync(() async {
+      final store = stringMapStoreFactory.store('addons');
+      for (final (i, (name, types)) in [
+        ('Torrentio', ['movie', 'series']),
+        (
+          'A Very Long Addon Name\nThat Wraps Across Lines | 4K | HDR | Multi',
+          ['movie', 'series', 'anime', 'tv', 'channel', 'other'],
+        ),
+        ('OpenSubtitles', ['movie', 'series']),
+      ].indexed) {
+        await store.record('https://addon$i.invalid').put(db, {
+          'order': i,
+          'manifest': {
+            'transportUrl': 'https://addon$i.invalid',
+            'id': 'addon$i',
+            'name': name,
+            'version': '1.$i.0',
+            'types': types,
+            'resources': i == 2 ? ['subtitles'] : ['stream'],
+            'enabled': i != 2,
+          },
+        });
+      }
+    });
+  }
+
   await tester.pumpWidget(
     ProviderScope(
       overrides: [
         sharedPrefsProvider.overrideWithValue(prefs),
         databaseProvider.overrideWithValue(db),
         metadataProvider.overrideWithValue(FakeMetadata()),
+        franchiseProvider.overrideWith(
+          (ref, d) async => Franchise(
+            name: 'Marvel Cinematic Universe',
+            items: [
+              for (var i = 40; i < 48; i++)
+                FakeMetadata.item(
+                  i,
+                  i.isEven ? MediaType.movie : MediaType.series,
+                ),
+            ],
+          ),
+        ),
       ],
       child: const CinevoraApp(googleFonts: false),
     ),
@@ -162,12 +211,38 @@ Future<void> visitEverything(WidgetTester tester) async {
     appRouter.go(path);
     await settle(tester);
   }
+  // Settings: categories open their own pages (sidebar on desktop,
+  // pushed sub-pages on phones).
+  Future<void> openCategory(String name) async {
+    await tester.tap(find.text(name).first);
+    await settle(tester);
+  }
+
+  Future<void> back() async {
+    final b = find.widgetWithText(GlassButton, 'Settings');
+    if (b.evaluate().isNotEmpty) {
+      await tester.tap(b);
+      await settle(tester);
+    }
+  }
+
+  await openCategory('Streaming');
   expect(find.text('TorBox API key'), findsOneWidget);
-  await tester.scrollUntilVisible(
-    find.text('Addon manifest URL'),
-    300,
-    scrollable: _vertical,
-  );
+  await back();
+  await openCategory('Stremio addons');
+  expect(find.text('Addon manifest URL'), findsOneWidget);
+  await back();
+  for (final c in [
+    'Metadata',
+    'Plugins',
+    'Sync and presence',
+    'Playback and look',
+    'Updates',
+    'Diagnostics',
+  ]) {
+    await openCategory(c);
+    await back();
+  }
 
   appRouter.go('/search');
   await settle(tester);

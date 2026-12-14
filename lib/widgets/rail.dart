@@ -105,7 +105,21 @@ class _RailState extends State<Rail> {
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Text(widget.title!, style: AppText.title2),
+                        Row(
+                          children: [
+                            Flexible(
+                              flex: 12,
+                              child: Text(
+                                widget.title!,
+                                style: AppText.title2,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                            ),
+                            const SizedBox(width: Space.x3),
+                            const Expanded(flex: 1, child: TitleRule()),
+                          ],
+                        ),
                         if (widget.subtitle != null) ...[
                           const SizedBox(height: 2),
                           Text(widget.subtitle!, style: AppText.subhead),
@@ -252,4 +266,40 @@ class _ChevronState extends State<_Chevron> {
       ),
     );
   }
+}
+
+/// Hairline that trails off after a row title, with a point of light.
+class TitleRule extends StatelessWidget {
+  const TitleRule({super.key});
+
+  @override
+  Widget build(BuildContext context) => Row(
+    children: [
+      Container(
+        width: 5,
+        height: 5,
+        decoration: BoxDecoration(
+          color: AppColors.ice,
+          shape: BoxShape.circle,
+          boxShadow: [
+            BoxShadow(
+              color: AppColors.ice.withValues(alpha: 0.9),
+              blurRadius: 8,
+            ),
+          ],
+        ),
+      ),
+      Expanded(
+        child: Container(
+          height: 1,
+          decoration: const BoxDecoration(
+            gradient: LinearGradient(
+              colors: [Color(0x668FDBFF), Color(0x14FFFFFF), Color(0x00FFFFFF)],
+              stops: [0, 0.35, 1],
+            ),
+          ),
+        ),
+      ),
+    ],
+  );
 }

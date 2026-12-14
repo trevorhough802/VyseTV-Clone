@@ -186,14 +186,15 @@ class _PhoneSearchBar extends StatelessWidget {
   @override
   Widget build(BuildContext context) => Row(
     children: [
-      const Text(
+      const LogoGlyph(size: 30),
+      const SizedBox(width: Space.x2),
+      const GradientText(
         'Cinevora',
         style: TextStyle(
           fontFamily: 'InterDisplay',
-          fontSize: 22,
+          fontSize: 21,
           fontWeight: FontWeight.w700,
           letterSpacing: -0.6,
-          color: AppColors.label,
           shadows: [Shadow(color: Color(0x80000000), blurRadius: 12)],
         ),
       ),

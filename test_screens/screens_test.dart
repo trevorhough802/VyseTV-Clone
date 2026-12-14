@@ -98,7 +98,7 @@ void main() {
     ('phone', const Size(390, 844)),
   ]) {
     testWidgets('$label screens', (tester) async {
-      await app.pumpApp(tester, size);
+      await app.pumpApp(tester, size, withAddons: true);
       appRouter.go('/home');
       await shot(tester, '$label-home');
       await tester.drag(
@@ -118,8 +118,19 @@ void main() {
       await shot(tester, '$label-library');
       appRouter.go('/settings');
       await shot(tester, '$label-settings');
+      await tester.tap(find.text('Stremio addons').first);
+      await shot(tester, '$label-settings-addons');
+      if (label == 'phone') {
+        await tester.tap(find.text('Settings').last);
+        await app.settle(tester);
+      }
       appRouter.push('/title/series/tt7');
       await shot(tester, '$label-details');
+      await tester.drag(
+        find.byType(CustomScrollView).last,
+        Offset(0, -size.height * 0.9),
+      );
+      await shot(tester, '$label-details-rows');
       appRouter.pop();
       await app.settle(tester);
       await tester.pumpWidget(const SizedBox());

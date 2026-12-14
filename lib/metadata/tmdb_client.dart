@@ -180,7 +180,7 @@ class TmdbClient implements MetadataProvider {
     final isTv = type == MediaType.series;
     final j = await _get('/${type.tmdb}/${_num(id)}', {
       'append_to_response':
-          '${isTv ? 'aggregate_credits' : 'credits'},videos,images,external_ids,recommendations',
+          '${isTv ? 'aggregate_credits' : 'credits'},videos,images,external_ids,recommendations,keywords',
       'include_image_language': 'en,null',
       'include_video_language': 'en,null',
     });
@@ -248,8 +248,152 @@ class TmdbClient implements MetadataProvider {
         (j['recommendations'] as Map?)?.cast<String, dynamic>() ?? const {},
         type,
       ),
+      franchise: franchiseRefFrom(j),
     );
   }
+
+  /// Franchise keywords on TMDB, matched by name (ids come from the data).
+  /// Value is the name shown on the row.
+  static const _universeKeywords = <String, String>{
+    'marvel cinematic universe': 'Marvel Cinematic Universe',
+    'dc extended universe': 'DC Universe',
+    'dc universe': 'DC Universe',
+    'dcu': 'DC Universe',
+    'wizarding world': 'Wizarding World',
+    'monsterverse': 'MonsterVerse',
+    'the conjuring universe': 'The Conjuring Universe',
+    'conjuring universe': 'The Conjuring Universe',
+    'middle-earth': 'Middle-earth',
+    'star wars': 'Star Wars',
+    'star trek': 'Star Trek',
+    'transformers': 'Transformers',
+    'x-men': 'X-Men',
+    'james bond': 'James Bond',
+    'jurassic park': 'Jurassic Park',
+    'fast and furious': 'Fast & Furious',
+    'alien franchise': 'Alien',
+    'predator franchise': 'Predator',
+    'spider-verse': 'Spider-Verse',
+    "sony's spider-man universe": 'Spider-Man Universe',
+    'dark universe': 'Dark Universe',
+    'wizarding world of harry potter': 'Wizarding World',
+  };
+
+  /// Studios whose whole slate is one shared universe.
+  static const _universeStudios = <String, String>{
+    'marvel studios': 'Marvel Cinematic Universe',
+    'dc studios': 'DC Universe',
+    'dc films': 'DC Universe',
+  };
+
+  /// Visible for tests.
+  static FranchiseRef? franchiseRefFrom(Map<String, dynamic> j) {
+    final col = j['belongs_to_collection'] as Map?;
+    final kw = (j['keywords'] as Map?) ?? const {};
+    final keywords = ((kw['keywords'] ?? kw['results']) as List? ?? const [])
+        .cast<Map>();
+    int? keywordId;
+    String? universe;
+    for (final k in keywords) {
+      // TMDB spells some with an abbreviation: "... universe (mcu)".
+      final name = (k['name'] as String? ?? '')
+          .toLowerCase()
+          .replaceAll(RegExp(r'\s*\([^)]*\)\s*$'), '')
+          .trim();
+      var hit = _universeKeywords[name];
+      if (hit == null &&
+          RegExp(r'^.+ (cinematic|extended|shared) universe$').hasMatch(name)) {
+        hit = _titleCase(name);
+      }
+      if (hit != null) {
+        keywordId = k['id'] as int?;
+        universe = hit;
+        break;
+      }
+    }
+    int? companyId;
+    if (keywordId == null) {
+      for (final c
+          in (j['production_companies'] as List? ?? const []).cast<Map>()) {
+        final hit =
+            _universeStudios[(c['name'] as String? ?? '').toLowerCase()];
+        if (hit != null) {
+          companyId = c['id'] as int?;
+          universe = hit;
+          break;
+        }
+      }
+    }
+    if (col == null && keywordId == null && companyId == null) return null;
+    return FranchiseRef(
+      collectionId: col?['id'] as int?,
+      collectionName: col?['name'] as String?,
+      universeName: universe,
+      keywordId: keywordId,
+      companyId: companyId,
+    );
+  }
+
+  static String _titleCase(String s) => s
+      .split(' ')
+      .map((w) => w.isEmpty ? w : w[0].toUpperCase() + w.substring(1))
+      .join(' ');
+
+  /// Everything in [ref]'s franchise: the collection's films in release
+  /// order first, then the rest of the shared universe (movies and shows)
+  /// in release order. [self] is left out.
+  Future<Franchise?> franchise(FranchiseRef ref, {String? self}) async {
+    Future<List<MediaItem>> safe(Future<List<MediaItem>> f) =>
+        f.catchError((_) => <MediaItem>[]);
+
+    Future<List<MediaItem>> collection() async {
+      final j = await _get('/collection/${ref.collectionId}');
+      final parts = _results({
+        'results': j['parts'] ?? const [],
+      }, MediaType.movie)..sort(_byYear);
+      return parts;
+    }
+
+    Future<List<MediaItem>> universe(MediaType t, int page) async {
+      final date = t == MediaType.movie
+          ? 'primary_release_date'
+          : 'first_air_date';
+      final j = await _get('/discover/${t.tmdb}', {
+        if (ref.keywordId != null) 'with_keywords': ref.keywordId,
+        if (ref.keywordId == null) 'with_companies': ref.companyId,
+        'sort_by': 'popularity.desc',
+        '$date.lte': DateTime.now()
+            .add(const Duration(days: 120))
+            .toIso8601String()
+            .substring(0, 10),
+        'page': page,
+      });
+      return _results(j, t);
+    }
+
+    final lists = await Future.wait([
+      if (ref.collectionId != null) safe(collection()),
+      if (ref.hasUniverse) ...[
+        safe(universe(MediaType.movie, 1)),
+        safe(universe(MediaType.movie, 2)),
+        safe(universe(MediaType.series, 1)),
+      ],
+    ]);
+    final first = ref.collectionId != null ? lists.first : <MediaItem>[];
+    final rest = [
+      for (final l in lists.skip(ref.collectionId != null ? 1 : 0)) ...l,
+    ]..sort(_byYear);
+    final seen = <String>{?self};
+    final items = [
+      for (final i in [...first, ...rest])
+        if (i.posterUrl != null && seen.add(i.key)) i,
+    ];
+    if (items.isEmpty) return null;
+    return Franchise(name: ref.name, items: items);
+  }
+
+  static int _byYear(MediaItem a, MediaItem b) =>
+      (a.year ?? 9999).compareTo(b.year ?? 9999);
 
   static int _videoScore(Map v) {
     var s = 0;

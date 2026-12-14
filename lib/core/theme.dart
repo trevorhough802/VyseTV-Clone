@@ -1,35 +1,56 @@
 import 'package:material_ui/material_ui.dart';
 
-/// Cinevora's design system.
+/// Cinevora's design system: "Lumen".
 ///
-/// Dark, quiet and content-first: near-black canvas, translucent dark
-/// materials with hairline edges, white primary actions, one restrained
-/// accent, a single type scale (Inter / Inter Display) and an 4-pt spacing
-/// grid. Colour and glow are reserved for state, not decoration.
+/// Apple TV calm with an instrument-panel edge: a deep blue-black canvas,
+/// frosted materials with light-catching rims, white capsule actions, and
+/// one luminous accent (ice blue → indigo → orchid) that glows on focus,
+/// selection and progress. Inter / Inter Display on a 4-pt grid.
 abstract final class AppColors {
-  static const background = Color(0xFF0A0A0D);
-  static const surface = Color(0xFF141418);
-  static const surfaceHigh = Color(0xFF1E1E24);
-  static const surfaceHigher = Color(0xFF2A2A31);
+  static const background = Color(0xFF05060A);
+  static const surface = Color(0xFF0F1118);
+  static const surfaceHigh = Color(0xFF171A24);
+  static const surfaceHigher = Color(0xFF222634);
 
   /// Text and icon tiers (Apple-style label colours).
-  static const label = Color(0xFFF5F5F7);
-  static const textDim = Color(0x99EBEBF5);
-  static const textFaint = Color(0x5CEBEBF5);
+  static const label = Color(0xFFF5F6FA);
+  static const textDim = Color(0x9EE6E9F5);
+  static const textFaint = Color(0x5CE6E9F5);
   static const separator = Color(0x1AFFFFFF);
   static const hairline = Color(0x14FFFFFF);
 
-  /// Accent: a soft indigo used for selection, progress and focus.
-  static const violet = Color(0xFF8B7DFF);
-  static const cyan = Color(0xFF64D2FF);
+  /// The Lumen accent family.
+  static const ice = Color(0xFF8FDBFF);
+  static const indigo = Color(0xFF7E86FF);
+  static const orchid = Color(0xFFCF8DFF);
+
+  /// Kept names: violet is the accent used for selection and focus.
+  static const violet = Color(0xFF8E8BFF);
+  static const cyan = ice;
   static const pink = Color(0xFFFF6482);
   static const gold = Color(0xFFFFD60A);
-  static const green = Color(0xFF30D158);
+  static const green = Color(0xFF34D399);
 
   static const accent = LinearGradient(
-    colors: [Color(0xFF9D8CFF), Color(0xFF6F8DFF)],
+    colors: [ice, indigo, orchid],
     begin: Alignment.topLeft,
     end: Alignment.bottomRight,
+  );
+
+  /// Light-catching edge for glass: bright top-left, fading, a faint
+  /// accent at the bottom-right.
+  static const rim = LinearGradient(
+    begin: Alignment.topLeft,
+    end: Alignment.bottomRight,
+    colors: [Color(0x47FFFFFF), Color(0x0FFFFFFF), Color(0x338FDBFF)],
+    stops: [0, 0.5, 1],
+  );
+
+  /// Focus rim: the accent, fully lit.
+  static const focusRim = LinearGradient(
+    begin: Alignment.topLeft,
+    end: Alignment.bottomRight,
+    colors: [Color(0xFFBFEAFF), indigo, orchid],
   );
 }
 
@@ -52,8 +73,9 @@ abstract final class Radii {
   static const sm = 8.0;
   static const md = 12.0;
   static const card = 14.0;
-  static const lg = 18.0;
-  static const xl = 24.0;
+  static const lg = 20.0;
+  static const xl = 28.0;
+  static const pill = 999.0;
 }
 
 /// Motion tokens: short, decisive, no bounce.
@@ -62,6 +84,9 @@ abstract final class Motion {
   static const base = Duration(milliseconds: 260);
   static const slow = Duration(milliseconds: 420);
   static const page = Duration(milliseconds: 480);
+
+  /// Ambient loops (background drift, idle shimmer).
+  static const ambient = Duration(seconds: 40);
 
   /// Quick start, long gentle settle.
   static const emphasized = Cubic(0.2, 0.0, 0.0, 1.0);

@@ -16,8 +16,18 @@ String formatDuration(Duration d) {
 /// over a media_kit Video. Built with our own widgets so it follows the
 /// app theme; the full player gets a richer version later.
 class SimplePlayerControls extends StatefulWidget {
-  const SimplePlayerControls({super.key, required this.player});
+  const SimplePlayerControls({
+    super.key,
+    required this.player,
+    this.fullscreen = false,
+    this.onFullscreen,
+  });
   final Player player;
+
+  /// Shows a fullscreen button and enables double-tap/double-click to
+  /// toggle when set.
+  final VoidCallback? onFullscreen;
+  final bool fullscreen;
 
   @override
   State<SimplePlayerControls> createState() => _SimplePlayerControlsState();
@@ -60,6 +70,12 @@ class _SimplePlayerControlsState extends State<SimplePlayerControls> {
           _poke();
           _p.playOrPause();
         },
+        onDoubleTap: widget.onFullscreen == null
+            ? null
+            : () {
+                _poke();
+                widget.onFullscreen!();
+              },
         child: AnimatedOpacity(
           opacity: _visible ? 1 : 0,
           duration: const Duration(milliseconds: 250),
@@ -157,6 +173,21 @@ class _SimplePlayerControlsState extends State<SimplePlayerControls> {
                                 ),
                               ),
                             ),
+                            if (widget.onFullscreen != null)
+                              IconButton(
+                                tooltip: widget.fullscreen
+                                    ? 'Exit full screen (F)'
+                                    : 'Full screen (F)',
+                                onPressed: () {
+                                  _poke();
+                                  widget.onFullscreen!();
+                                },
+                                icon: Icon(
+                                  widget.fullscreen
+                                      ? Icons.fullscreen_exit_rounded
+                                      : Icons.fullscreen_rounded,
+                                ),
+                              ),
                           ],
                         );
                       },
