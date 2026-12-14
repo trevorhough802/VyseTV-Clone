@@ -1,6 +1,7 @@
 import 'package:flutter_animate/flutter_animate.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../features/profiles/profile_widgets.dart';
 import '../core/theme.dart';
 import 'effects.dart';
 
@@ -241,16 +242,24 @@ class PageHeader extends StatelessWidget {
     required this.title,
     this.subtitle,
     this.trailing,
+    this.showProfile = true,
   });
   final String title;
   final String? subtitle;
   final Widget? trailing;
 
+  /// On phones, where there is no toolbar, headers without other trailing
+  /// controls carry the profile switcher.
+  final bool showProfile;
+
   @override
   Widget build(BuildContext context) {
     final big = !context.isCompact;
+    final profile = showProfile && context.isCompact && trailing == null;
     return Row(
-      crossAxisAlignment: CrossAxisAlignment.end,
+      crossAxisAlignment: profile
+          ? CrossAxisAlignment.start
+          : CrossAxisAlignment.end,
       children: [
         Expanded(
           child: Column(
@@ -285,6 +294,13 @@ class PageHeader extends StatelessWidget {
           ),
         ),
         if (trailing != null) ...[const SizedBox(width: Space.x4), trailing!],
+        if (profile) ...[
+          const SizedBox(width: Space.x4),
+          const Padding(
+            padding: EdgeInsets.only(top: 2),
+            child: ProfileButton(size: 38),
+          ),
+        ],
       ],
     );
   }

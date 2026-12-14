@@ -5,6 +5,7 @@ import 'package:dio/dio.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../core/profiles.dart';
 import '../core/settings.dart';
 import '../features/history/history_store.dart';
 import '../features/library/library_store.dart';
@@ -285,6 +286,9 @@ class SimklNotifier extends Notifier<SimklSession?> {
   static const _envClient = String.fromEnvironment('SIMKL_CLIENT_ID');
   static const _prefKey = 'simklSession';
 
+  /// The pref key for the current profile's session.
+  String _key = _prefKey;
+
   String get clientId {
     final s = ref.read(settingsProvider).simklClientId;
     return s.isNotEmpty ? s : _envClient;
@@ -294,8 +298,9 @@ class SimklNotifier extends Notifier<SimklSession?> {
 
   @override
   SimklSession? build() {
+    _key = profileScoped(_prefKey, ref.watch(currentProfileIdProvider));
     return SimklSession.fromJson(
-      ref.watch(sharedPrefsProvider).getString(_prefKey),
+      ref.watch(sharedPrefsProvider).getString(_key),
     );
   }
 
@@ -303,9 +308,7 @@ class SimklNotifier extends Notifier<SimklSession?> {
 
   void _save(SimklSession? s) {
     final p = ref.read(sharedPrefsProvider);
-    s == null
-        ? p.remove(_prefKey)
-        : p.setString(_prefKey, jsonEncode(s.toJson()));
+    s == null ? p.remove(_key) : p.setString(_key, jsonEncode(s.toJson()));
     state = s;
   }
 

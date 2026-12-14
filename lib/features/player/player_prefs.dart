@@ -1,6 +1,7 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../../core/profiles.dart';
 import '../../core/settings.dart';
 
 /// How much the player buffers before and during playback.
@@ -144,6 +145,7 @@ class PlayerPrefs {
 
 class PlayerPrefsNotifier extends Notifier<PlayerPrefs> {
   SharedPreferences get _p => ref.read(sharedPrefsProvider);
+  String _profile = Profile.defaultId;
 
   static T _enum<T extends Enum>(List<T> values, String? name, T fallback) =>
       values.where((v) => v.name == name).firstOrNull ?? fallback;
@@ -151,6 +153,7 @@ class PlayerPrefsNotifier extends Notifier<PlayerPrefs> {
   @override
   PlayerPrefs build() {
     final p = ref.watch(sharedPrefsProvider);
+    _profile = ref.watch(currentProfileIdProvider);
     const d = PlayerPrefs();
     return PlayerPrefs(
       startup: _enum(
@@ -163,8 +166,12 @@ class PlayerPrefsNotifier extends Notifier<PlayerPrefs> {
       preload: p.getBool('player.preload') ?? d.preload,
       thumbnails: p.getBool('player.thumbnails') ?? d.thumbnails,
       chapterMarks: p.getBool('player.chapterMarks') ?? d.chapterMarks,
-      audioLanguage: p.getString('player.audioLang') ?? d.audioLanguage,
-      subtitleLanguage: p.getString('player.subLang') ?? d.subtitleLanguage,
+      audioLanguage:
+          p.getString(profileScoped('player.audioLang', _profile)) ??
+          d.audioLanguage,
+      subtitleLanguage:
+          p.getString(profileScoped('player.subLang', _profile)) ??
+          d.subtitleLanguage,
       skipIntro: _enum(
         SkipMode.values,
         p.getString('player.skipIntro'),
@@ -204,8 +211,11 @@ class PlayerPrefsNotifier extends Notifier<PlayerPrefs> {
   void setPreload(bool v) => _bool('player.preload', v);
   void setThumbnails(bool v) => _bool('player.thumbnails', v);
   void setChapterMarks(bool v) => _bool('player.chapterMarks', v);
-  void setAudioLanguage(String v) => _str('player.audioLang', v);
-  void setSubtitleLanguage(String v) => _str('player.subLang', v);
+  // Track languages are per profile; the rest of the player is per device.
+  void setAudioLanguage(String v) =>
+      _str(profileScoped('player.audioLang', _profile), v);
+  void setSubtitleLanguage(String v) =>
+      _str(profileScoped('player.subLang', _profile), v);
   void setSkipIntro(SkipMode v) => _str('player.skipIntro', v.name);
   void setSkipRecap(SkipMode v) => _str('player.skipRecap', v.name);
   void setSkipCredits(SkipMode v) => _str('player.skipCredits', v.name);

@@ -7,10 +7,12 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../core/settings.dart';
 import '../../core/theme.dart';
-import '../../sync/simkl.dart';
+import '../../core/profiles.dart';
 import '../../widgets/controls.dart';
 import '../../widgets/effects.dart';
 import '../../widgets/update_banner.dart';
+import '../profiles/profile_widgets.dart';
+import '../profiles/who_is_watching.dart';
 import '../search/search_page.dart';
 
 /// Branch indexes, matching the router's order.
@@ -120,6 +122,7 @@ class _AppShellState extends ConsumerState<AppShell> {
     final reduceMotion = ref.watch(
       settingsProvider.select((s) => s.reduceMotion),
     );
+    final picking = ref.watch(profilePickerProvider);
     final wide = context.isWide;
     final index = widget.shell.currentIndex;
     final mq = MediaQuery.of(context);
@@ -174,9 +177,32 @@ class _AppShellState extends ConsumerState<AppShell> {
                   ),
                 ),
               ),
+            // "Who's watching?" covers everything at launch when there is
+            // more than one profile, and fades away once one is picked.
+            Positioned.fill(
+              child: IgnorePointer(
+                ignoring: !picking,
+                child: AnimatedSwitcher(
+                  duration: reduceMotion ? Duration.zero : Motion.page,
+                  switchOutCurve: Motion.exit,
+                  transitionBuilder: (child, a) => FadeTransition(
+                    opacity: a,
+                    child: ScaleTransition(
+                      scale: Tween(begin: 1.03, end: 1.0).animate(a),
+                      child: child,
+                    ),
+                  ),
+                  child: picking
+                      ? const WhoIsWatching()
+                      : const SizedBox.shrink(),
+                ),
+              ),
+            ),
           ],
         ),
-        bottomNavigationBar: wide ? null : _TabBar(index: index, onTap: _go),
+        bottomNavigationBar: wide || picking
+            ? null
+            : _TabBar(index: index, onTap: _go),
       ),
     );
   }
@@ -348,7 +374,8 @@ class _Toolbar extends StatelessWidget {
                         tooltip: 'Settings',
                         onTap: () => onTap(Tabs.settings),
                       ),
-                      const _Account(),
+                      const SizedBox(width: Space.x2),
+                      const ProfileButton(),
                       const SizedBox(width: 6),
                     ],
                   ),
@@ -735,41 +762,6 @@ class _RoundButtonState extends State<_RoundButton> {
       ),
     ),
   );
-}
-
-/// Simkl account chip: shown when connected.
-class _Account extends ConsumerWidget {
-  const _Account();
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final s = ref.watch(simklProvider);
-    if (s == null) return const SizedBox.shrink();
-    final name = s.user ?? 'Simkl';
-    return Padding(
-      padding: const EdgeInsets.only(left: Space.x2),
-      child: Tooltip(
-        message: 'Synced with Simkl as $name',
-        child: Container(
-          width: 42,
-          height: 42,
-          alignment: Alignment.center,
-          decoration: const BoxDecoration(
-            shape: BoxShape.circle,
-            gradient: LinearGradient(
-              begin: Alignment.topLeft,
-              end: Alignment.bottomRight,
-              colors: [Color(0xFF5E5CE6), Color(0xFF0A84FF)],
-            ),
-          ),
-          child: Text(
-            name.characters.first.toUpperCase(),
-            style: AppText.headline.copyWith(fontWeight: FontWeight.w700),
-          ),
-        ),
-      ),
-    );
-  }
 }
 
 /// Cross-fades and settles the page in when the tab changes, without
