@@ -687,10 +687,17 @@ class _RoundButtonState extends State<_RoundButton> {
   Widget build(BuildContext context) => Tooltip(
     message: widget.tooltip,
     waitDuration: const Duration(milliseconds: 500),
-    child: MouseRegion(
-      cursor: SystemMouseCursors.click,
-      onEnter: (_) => setState(() => _hot = true),
-      onExit: (_) => setState(() => _hot = false),
+    // Focusable so Tab, arrow keys and a TV remote can reach Settings like
+    // the other toolbar items; focus lights it up the same as hover.
+    child: FocusableActionDetector(
+      mouseCursor: SystemMouseCursors.click,
+      onShowHoverHighlight: (v) => setState(() => _hot = v),
+      onShowFocusHighlight: (v) => setState(() => _hot = v),
+      actions: {
+        ActivateIntent: CallbackAction<ActivateIntent>(
+          onInvoke: (_) => widget.onTap(),
+        ),
+      },
       child: GestureDetector(
         onTap: widget.onTap,
         child: AnimatedContainer(
@@ -871,45 +878,52 @@ class _TabBar extends StatelessWidget {
                     children: [
                       for (final d in _dests)
                         Expanded(
-                          child: GestureDetector(
-                            behavior: HitTestBehavior.opaque,
+                          child: Semantics(
+                            button: true,
+                            selected: d.index == index,
+                            excludeSemantics: true,
+                            label: d.label,
                             onTap: () => onTap(d.index),
-                            child: Column(
-                              mainAxisAlignment: MainAxisAlignment.center,
-                              children: [
-                                AnimatedScale(
-                                  scale: d.index == index ? 1.08 : 1,
-                                  duration: Motion.base,
-                                  curve: Motion.emphasized,
-                                  child: Icon(
-                                    d.index == index ? d.activeIcon : d.icon,
-                                    size: 23,
-                                    color: d.index == index
-                                        ? AppColors.label
-                                        : AppColors.textDim,
-                                    shadows: d.index == index
-                                        ? const [
-                                            Shadow(
-                                              color: AppColors.ice,
-                                              blurRadius: 14,
-                                            ),
-                                          ]
-                                        : null,
+                            child: GestureDetector(
+                              behavior: HitTestBehavior.opaque,
+                              onTap: () => onTap(d.index),
+                              child: Column(
+                                mainAxisAlignment: MainAxisAlignment.center,
+                                children: [
+                                  AnimatedScale(
+                                    scale: d.index == index ? 1.08 : 1,
+                                    duration: Motion.base,
+                                    curve: Motion.emphasized,
+                                    child: Icon(
+                                      d.index == index ? d.activeIcon : d.icon,
+                                      size: 23,
+                                      color: d.index == index
+                                          ? AppColors.label
+                                          : AppColors.textDim,
+                                      shadows: d.index == index
+                                          ? const [
+                                              Shadow(
+                                                color: AppColors.ice,
+                                                blurRadius: 14,
+                                              ),
+                                            ]
+                                          : null,
+                                    ),
                                   ),
-                                ),
-                                const SizedBox(height: 3),
-                                Text(
-                                  d.label,
-                                  style: TextStyle(
-                                    fontFamily: 'Inter',
-                                    fontSize: 10.5,
-                                    fontWeight: FontWeight.w600,
-                                    color: d.index == index
-                                        ? AppColors.label
-                                        : AppColors.textDim,
+                                  const SizedBox(height: 3),
+                                  Text(
+                                    d.label,
+                                    style: TextStyle(
+                                      fontFamily: 'Inter',
+                                      fontSize: 10.5,
+                                      fontWeight: FontWeight.w600,
+                                      color: d.index == index
+                                          ? AppColors.label
+                                          : AppColors.textDim,
+                                    ),
                                   ),
-                                ),
-                              ],
+                                ],
+                              ),
                             ),
                           ),
                         ),

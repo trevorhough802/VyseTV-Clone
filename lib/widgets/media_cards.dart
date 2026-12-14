@@ -38,6 +38,17 @@ class NetImage extends StatelessWidget {
 
   static const _placeholder = ColoredBox(color: AppColors.surfaceHigh);
 
+  /// Rounds a decode size up to a coarse bucket. The image cache keys on
+  /// the decode size, so exact sizes meant every window resize, and every
+  /// slightly different card size for the same poster, decoded the image
+  /// again and kept another copy in memory. Buckets let those share one.
+  @visibleForTesting
+  static int decodeBucket(double px) {
+    if (px <= 0) return 1;
+    final step = px <= 512 ? 64 : (px <= 1280 ? 128 : 256);
+    return ((px / step).ceil() * step);
+  }
+
   @override
   Widget build(BuildContext context) {
     if (url != null && debugBuilder != null) return debugBuilder!(url!, fit);
@@ -54,9 +65,9 @@ class NetImage extends StatelessWidget {
         // Decode no larger than needed: big savings in memory and jank
         // for poster grids and rows.
         final dpr = MediaQuery.devicePixelRatioOf(context);
-        final w = c.maxWidth.isFinite ? (c.maxWidth * dpr).round() : null;
+        final w = c.maxWidth.isFinite ? decodeBucket(c.maxWidth * dpr) : null;
         final h = w == null && c.maxHeight.isFinite
-            ? (c.maxHeight * dpr).round()
+            ? decodeBucket(c.maxHeight * dpr)
             : null;
         return CachedNetworkImage(
           imageUrl: url!,

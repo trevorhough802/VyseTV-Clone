@@ -87,6 +87,12 @@ class _HeroCarouselState extends ConsumerState<HeroCarousel>
   Timer? _trailerTimeout;
   int _loadToken = 0;
 
+  /// Whether this route/tab is showing (TickerMode) and whether the app
+  /// window is visible (not minimised or in the background).
+  bool _tickerOn = true;
+  bool _appVisible = true;
+  late final AppLifecycleListener _lifecycle;
+
   MediaDetails get _current => widget.items[_index];
   bool get _videoVisible => _trailer == _TrailerState.playing;
 
@@ -94,14 +100,47 @@ class _HeroCarouselState extends ConsumerState<HeroCarousel>
   void initState() {
     super.initState();
     _muted = !ref.read(settingsProvider).trailerSound;
+    // A minimised window or an app sent to the background keeps its
+    // tickers on, so without this an unmuted trailer would keep playing
+    // (and keep streaming) out of sight.
+    _lifecycle = AppLifecycleListener(
+      onStateChange: (s) {
+        _appVisible =
+            s == AppLifecycleState.resumed || s == AppLifecycleState.inactive;
+        _applyActive();
+      },
+    );
     _startSlide();
+  }
+
+  @override
+  void didUpdateWidget(HeroCarousel old) {
+    super.didUpdateWidget(old);
+    if (identical(old.items, widget.items)) return;
+    // Pull to refresh can hand over a new (possibly shorter) list. Stay on
+    // the same title when it is still featured; otherwise start over
+    // rather than index past the end.
+    final key = old.items.isEmpty ? null : old.items[_index].item.key;
+    final keep = widget.items.indexWhere((d) => d.item.key == key);
+    if (keep >= 0) {
+      _index = keep;
+    } else if (widget.items.isNotEmpty) {
+      _index = 0;
+      _dir = 1;
+      _startSlide();
+    }
   }
 
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
     // TickerMode turns off when the tab is hidden or a page covers it.
-    final active = TickerMode.valuesOf(context).enabled;
+    _tickerOn = TickerMode.valuesOf(context).enabled;
+    _applyActive();
+  }
+
+  void _applyActive() {
+    final active = _tickerOn && _appVisible;
     if (active != _active) {
       _active = active;
       if (active) {
@@ -284,6 +323,7 @@ class _HeroCarouselState extends ConsumerState<HeroCarousel>
   void dispose() {
     _trailerDelay?.cancel();
     _trailerTimeout?.cancel();
+    _lifecycle.dispose();
     for (final s in _subs) {
       s.cancel();
     }
@@ -706,12 +746,14 @@ class _HeroCopy extends StatelessWidget {
                   GlassButton(
                     icon: Icons.movie_outlined,
                     label: compact ? null : 'Trailer',
+                    tooltip: 'Watch trailer',
                     onPressed: () =>
                         showTrailer(context, details.trailerYoutubeKeys),
                   ),
                 GlassButton(
                   icon: saved ? Icons.check_rounded : Icons.add_rounded,
                   active: saved,
+                  tooltip: saved ? 'Remove from library' : 'Add to library',
                   onPressed: onToggleSaved,
                 ),
                 if (trailer == _TrailerState.playing)
@@ -719,6 +761,7 @@ class _HeroCopy extends StatelessWidget {
                     icon: muted
                         ? Icons.volume_off_rounded
                         : Icons.volume_up_rounded,
+                    tooltip: muted ? 'Unmute trailer' : 'Mute trailer',
                     onPressed: onToggleMute,
                   ).animate().fadeIn(duration: Motion.base),
               ],
@@ -796,6 +839,7 @@ class _Arrow extends StatelessWidget {
             icon: left
                 ? Icons.chevron_left_rounded
                 : Icons.chevron_right_rounded,
+            tooltip: left ? 'Previous' : 'Next',
             onPressed: onTap,
           ),
         ),

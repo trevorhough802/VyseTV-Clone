@@ -536,9 +536,13 @@ class RatingPill extends StatelessWidget {
 
 /// Shared press/hover behaviour: lift on hover/focus, settle on press.
 class _Pressable extends StatefulWidget {
-  const _Pressable({required this.builder, required this.onTap});
+  const _Pressable({required this.builder, required this.onTap, this.tooltip});
   final Widget Function(bool hot, bool down) builder;
   final VoidCallback? onTap;
+
+  /// Names an icon-only button: shown on hover and read by screen readers
+  /// (TalkBack, Narrator).
+  final String? tooltip;
 
   @override
   State<_Pressable> createState() => _PressableState();
@@ -551,6 +555,27 @@ class _PressableState extends State<_Pressable> {
   @override
   Widget build(BuildContext context) {
     final enabled = widget.onTap != null;
+    Widget out = _detector(enabled);
+    out = Semantics(
+      container: true,
+      button: true,
+      enabled: enabled,
+      label: widget.tooltip,
+      child: out,
+    );
+    final tip = widget.tooltip;
+    if (tip != null) {
+      out = Tooltip(
+        message: tip,
+        waitDuration: const Duration(milliseconds: 500),
+        excludeFromSemantics: true,
+        child: out,
+      );
+    }
+    return out;
+  }
+
+  Widget _detector(bool enabled) {
     return FocusableActionDetector(
       enabled: enabled,
       mouseCursor: enabled ? SystemMouseCursors.click : MouseCursor.defer,
@@ -670,17 +695,22 @@ class GlassButton extends StatelessWidget {
     required this.onPressed,
     required this.icon,
     this.label,
+    this.tooltip,
     this.active = false,
   });
 
   final VoidCallback? onPressed;
   final IconData icon;
   final String? label;
+
+  /// Names an icon-only button for hover and screen readers.
+  final String? tooltip;
   final bool active;
 
   @override
   Widget build(BuildContext context) => _Pressable(
     onTap: onPressed,
+    tooltip: label == null ? tooltip : null,
     builder: (hot, _) => AnimatedContainer(
       duration: Motion.base,
       curve: Motion.emphasized,

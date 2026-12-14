@@ -98,7 +98,12 @@ void main() {
     ('phone', const Size(390, 844)),
   ]) {
     testWidgets('$label screens', (tester) async {
-      await app.pumpApp(tester, size, withAddons: true);
+      await app.pumpApp(
+        tester,
+        size,
+        withAddons: true,
+        recentSearches: const ['blade runner', 'severance', 'dune'],
+      );
       appRouter.go('/home');
       await shot(tester, '$label-home');
       await tester.drag(
