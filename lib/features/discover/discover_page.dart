@@ -405,6 +405,7 @@ class _GenrePageState extends ConsumerState<GenrePage> {
             left: 12,
             child: GlassButton(
               icon: Icons.arrow_back_rounded,
+              tooltip: 'Back',
               onPressed: () =>
                   context.canPop() ? context.pop() : context.go('/discover'),
             ).animate().fadeIn(delay: 150.ms).slideX(begin: -0.5),

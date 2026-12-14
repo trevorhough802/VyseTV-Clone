@@ -179,6 +179,7 @@ class _PersonPageState extends ConsumerState<PersonPage> {
             left: 12,
             child: GlassButton(
               icon: Icons.arrow_back_rounded,
+              tooltip: 'Back',
               onPressed: () =>
                   context.canPop() ? context.pop() : context.go('/home'),
             ),

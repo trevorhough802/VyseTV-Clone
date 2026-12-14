@@ -186,6 +186,7 @@ class _TrailerDialogState extends ConsumerState<_TrailerDialog> {
             right: _full ? 16 : 12,
             child: GlassButton(
               icon: Icons.close_rounded,
+              tooltip: 'Close trailer',
               onPressed: _close,
             ).animate().fadeIn(delay: 300.ms),
           ),

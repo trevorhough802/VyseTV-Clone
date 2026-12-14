@@ -106,13 +106,17 @@ Future<void> pumpApp(
   WidgetTester tester,
   Size size, {
   bool withAddons = false,
+  List<String> recentSearches = const [],
 }) async {
   tester.view.physicalSize = size;
   tester.view.devicePixelRatio = 1;
   addTearDown(tester.view.reset);
 
   SourcesNotifier.cacheFor = Duration.zero;
-  SharedPreferences.setMockInitialValues({'autoplayTrailers': false});
+  SharedPreferences.setMockInitialValues({
+    'autoplayTrailers': false,
+    if (recentSearches.isNotEmpty) 'recentSearches': recentSearches,
+  });
   final prefs = await SharedPreferences.getInstance();
   final db = await databaseFactoryMemory.openDatabase('test-${size.width}');
   await tester.runAsync(

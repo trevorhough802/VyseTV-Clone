@@ -32,6 +32,19 @@ class SearchQueryNotifier extends Notifier<String> {
       [q, ...recent.where((e) => e != q)].take(10).toList(),
     );
   }
+
+  /// Removes one recent search.
+  void forget(String q) {
+    final prefs = ref.read(sharedPrefsProvider);
+    final recent = prefs.getStringList('recentSearches') ?? const [];
+    prefs.setStringList('recentSearches', [
+      for (final e in recent)
+        if (e != q) e,
+    ]);
+  }
+
+  /// Clears every recent search.
+  void clearRecent() => ref.read(sharedPrefsProvider).remove('recentSearches');
 }
 
 final searchQueryProvider = NotifierProvider<SearchQueryNotifier, String>(
@@ -63,11 +76,22 @@ class _SearchPageState extends ConsumerState<SearchPage> {
     _query = _controller.text.trim();
   }
 
-  void _onChanged(String v) => ref.read(searchQueryProvider.notifier).set(v);
+  void _onChanged(String v) {
+    // Show or hide the clear button right away, not after the debounce.
+    if (v.isEmpty != _controller.text.isEmpty || v.isEmpty) setState(() {});
+    ref.read(searchQueryProvider.notifier).set(v);
+  }
 
   /// Debounced follow of the shared query, wherever it was typed.
   void _follow(String v) {
-    if (v != _controller.text) _controller.text = v;
+    if (v != _controller.text) {
+      // Typed in the toolbar: mirror it with the caret at the end (a bare
+      // `.text =` resets the selection, so further typing landed oddly).
+      _controller.value = TextEditingValue(
+        text: v,
+        selection: TextSelection.collapsed(offset: v.length),
+      );
+    }
     _debounce?.cancel();
     _debounce = Timer(const Duration(milliseconds: 320), () {
       if (mounted) setState(() => _query = v.trim());
@@ -212,6 +236,14 @@ class _SearchPageState extends ConsumerState<SearchPage> {
               _controller.text = q;
               _submit(q);
             },
+            onRemove: (q) {
+              ref.read(searchQueryProvider.notifier).forget(q);
+              setState(() {});
+            },
+            onClear: () {
+              ref.read(searchQueryProvider.notifier).clearRecent();
+              setState(() {});
+            },
           )
         else
           ...results.when(
@@ -263,10 +295,14 @@ class _Recent extends ConsumerWidget {
     required this.recent,
     required this.type,
     required this.onTap,
+    required this.onRemove,
+    required this.onClear,
   });
   final List<String> recent;
   final MediaType type;
   final ValueChanged<String> onTap;
+  final ValueChanged<String> onRemove;
+  final VoidCallback onClear;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -288,23 +324,41 @@ class _Recent extends ConsumerWidget {
                 ),
               ),
             if (recent.isNotEmpty) ...[
-              const Text(
-                'Recent',
-                style: TextStyle(
-                  color: AppColors.textDim,
-                  fontWeight: FontWeight.w700,
-                ),
+              Row(
+                children: [
+                  const Expanded(
+                    child: Text(
+                      'Recent',
+                      style: TextStyle(
+                        color: AppColors.textDim,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                  ),
+                  TextButton(
+                    onPressed: onClear,
+                    style: TextButton.styleFrom(
+                      foregroundColor: AppColors.textDim,
+                      visualDensity: VisualDensity.compact,
+                    ),
+                    child: const Text('Clear'),
+                  ),
+                ],
               ),
-              const SizedBox(height: 10),
+              const SizedBox(height: 6),
               Wrap(
                 spacing: 8,
                 runSpacing: 8,
                 children: [
                   for (final (i, q) in recent.indexed)
-                    ActionChip(
+                    InputChip(
+                      key: ValueKey(q),
                       avatar: const Icon(Icons.history_rounded, size: 16),
                       label: Text(q),
                       onPressed: () => onTap(q),
+                      onDeleted: () => onRemove(q),
+                      deleteIcon: const Icon(Icons.close_rounded, size: 16),
+                      deleteButtonTooltipMessage: 'Remove "$q"',
                     ).animate().fadeIn(delay: (40 * i).ms).scale(),
                 ],
               ),

@@ -98,6 +98,7 @@ class _SkipPillState extends State<SkipPill>
             padding: const EdgeInsets.only(right: 10),
             child: GlassButton(
               icon: Icons.close_rounded,
+              tooltip: 'Dismiss',
               onPressed: () {
                 _c.stop();
                 widget.onDismiss();
