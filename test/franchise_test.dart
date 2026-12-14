@@ -1,3 +1,4 @@
+import 'package:cinevora/metadata/metadata_repository.dart';
 import 'package:cinevora/metadata/tmdb_client.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -54,6 +55,37 @@ void main() {
         },
       }),
       isNull,
+    );
+  });
+
+  test('franchise stems from titles', () {
+    expect(
+      franchiseStem('Harry Potter and the Goblet of Fire'),
+      'Harry Potter',
+    );
+    expect(franchiseStem('Transformers: Dark of the Moon'), 'Transformers');
+    expect(franchiseStem('Iron Man 3'), 'Iron Man');
+    expect(franchiseStem('Rocky IV'), 'Rocky');
+    expect(franchiseStem('Star Trek: Discovery'), 'Star Trek');
+    expect(franchiseStem('Breaking Bad'), isNull);
+  });
+
+  test('franchise entries need a sequel marker after the name', () {
+    expect(isFranchiseEntry('Iron Man', 'Iron Man 2'), isTrue);
+    expect(isFranchiseEntry('Iron Man', 'Iron Man'), isTrue);
+    expect(
+      isFranchiseEntry(
+        'Harry Potter',
+        'Harry Potter and the Chamber of Secrets',
+      ),
+      isTrue,
+    );
+    expect(isFranchiseEntry('Star Trek', 'Star Trek: Picard'), isTrue);
+    expect(isFranchiseEntry('Home', 'Home Alone'), isFalse);
+    expect(isFranchiseEntry('Alien', 'Aliens'), isFalse);
+    expect(
+      isFranchiseEntry('Transformers', 'Transformers: Rise of the Beasts'),
+      isTrue,
     );
   });
 }

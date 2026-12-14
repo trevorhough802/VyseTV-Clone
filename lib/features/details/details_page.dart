@@ -174,7 +174,7 @@ class _DetailsPageState extends ConsumerState<DetailsPage> {
                   SliverToBoxAdapter(child: _Episodes(details: details)),
                 if (details != null && details.cast.isNotEmpty)
                   SliverToBoxAdapter(child: _CastRow(cast: details.cast)),
-                if (details != null && details.franchise != null)
+                if (details != null)
                   SliverToBoxAdapter(child: _FranchiseRow(details: details)),
                 if (details != null && details.recommendations.isNotEmpty)
                   SliverToBoxAdapter(
@@ -1036,9 +1036,13 @@ class _FranchiseRow extends ConsumerWidget {
     if (f.hasError || (f.hasValue && (data == null || data.items.isEmpty))) {
       return const SizedBox.shrink();
     }
+    // Only promise a row while loading when we already know there is one.
+    if (f.isLoading && details.franchise == null) {
+      return const SizedBox.shrink();
+    }
     return MediaRow(
       title: 'More from this franchise',
-      subtitle: data?.name ?? details.franchise!.name,
+      subtitle: data?.name ?? details.franchise?.name,
       items: data?.items ?? const [],
       loading: f.isLoading,
     );
