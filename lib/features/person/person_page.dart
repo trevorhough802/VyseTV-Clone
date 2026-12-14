@@ -6,6 +6,7 @@ import 'package:go_router/go_router.dart';
 import '../../core/theme.dart';
 import '../../metadata/metadata_repository.dart';
 import '../../metadata/metadata_provider.dart';
+import '../../metadata/models.dart';
 import '../../widgets/controls.dart';
 import '../../widgets/effects.dart';
 import '../../widgets/media_cards.dart';
@@ -20,7 +21,6 @@ class PersonPage extends ConsumerStatefulWidget {
 }
 
 class _PersonPageState extends ConsumerState<PersonPage> {
-  bool _bioExpanded = false;
   SortMode _sort = SortMode.popular;
 
   @override
@@ -73,7 +73,11 @@ class _PersonPageState extends ConsumerState<PersonPage> {
                                   borderRadius: BorderRadius.circular(22),
                                   child: AspectRatio(
                                     aspectRatio: 2 / 3,
-                                    child: NetImage(p.photoUrl),
+                                    child: Semantics(
+                                      image: true,
+                                      label: 'Photo of ${p.name}',
+                                      child: NetImage(p.photoUrl),
+                                    ),
                                   ),
                                 ),
                               )
@@ -90,53 +94,25 @@ class _PersonPageState extends ConsumerState<PersonPage> {
                                       children: [
                                         Text(
                                           p.name,
+                                          semanticsLabel: p.name,
                                           style: context.isCompact
                                               ? AppText.title1
                                               : AppText.largeTitle,
                                         ),
-                                        const SizedBox(height: 8),
-                                        Text(
-                                          [
-                                            ?p.knownFor,
-                                            if (p.birthday != null)
-                                              'Born ${p.birthday}',
-                                            ?p.placeOfBirth,
-                                          ].join('  •  '),
-                                          style: const TextStyle(
-                                            color: AppColors.textDim,
+                                        if (personFacts(p) case final facts
+                                            when facts.isNotEmpty) ...[
+                                          const SizedBox(height: 8),
+                                          Text(
+                                            facts,
+                                            style: const TextStyle(
+                                              color: AppColors.textDim,
+                                            ),
                                           ),
-                                        ),
-                                        if (p.biography != null &&
-                                            p.biography!.isNotEmpty) ...[
+                                        ],
+                                        if (p.biography?.trim() case final bio?
+                                            when bio.isNotEmpty) ...[
                                           const SizedBox(height: 16),
-                                          AnimatedSize(
-                                            duration: const Duration(
-                                              milliseconds: 300,
-                                            ),
-                                            alignment: Alignment.topCenter,
-                                            child: Text(
-                                              p.biography!,
-                                              maxLines: _bioExpanded ? null : 6,
-                                              overflow: _bioExpanded
-                                                  ? null
-                                                  : TextOverflow.fade,
-                                              style: const TextStyle(
-                                                height: 1.6,
-                                                color: Colors.white70,
-                                              ),
-                                            ),
-                                          ),
-                                          TextButton(
-                                            onPressed: () => setState(
-                                              () =>
-                                                  _bioExpanded = !_bioExpanded,
-                                            ),
-                                            child: Text(
-                                              _bioExpanded
-                                                  ? 'Show less'
-                                                  : 'Read more',
-                                            ),
-                                          ),
+                                          PersonBio(text: bio),
                                         ],
                                       ],
                                     )
@@ -149,27 +125,34 @@ class _PersonPageState extends ConsumerState<PersonPage> {
                     ),
                   ),
                 ),
-                SliverToBoxAdapter(
-                  child: Padding(
-                    padding: EdgeInsets.only(right: context.gutter),
-                    child: Row(
-                      children: [
-                        const Expanded(child: SectionTitle('Known for')),
-                        SortMenu<SortMode>(
-                          value: _sort,
-                          options: SortMode.values,
-                          labelOf: (s) => s.label,
-                          iconOf: (s) => s.icon,
-                          onChanged: (s) => setState(() => _sort = s),
-                        ),
-                      ],
+                if (p.credits.isNotEmpty) ...[
+                  SliverToBoxAdapter(
+                    child: Padding(
+                      padding: EdgeInsets.only(right: context.gutter),
+                      child: Row(
+                        children: [
+                          Expanded(
+                            child: Semantics(
+                              header: true,
+                              child: const SectionTitle('Known for'),
+                            ),
+                          ),
+                          SortMenu<SortMode>(
+                            value: _sort,
+                            options: SortMode.values,
+                            labelOf: (s) => s.label,
+                            iconOf: (s) => s.icon,
+                            onChanged: (s) => setState(() => _sort = s),
+                          ),
+                        ],
+                      ),
                     ),
                   ),
-                ),
-                PosterGrid(
-                  key: ValueKey(_sort),
-                  items: _sort.apply(p.credits.take(80).toList()),
-                ),
+                  PosterGrid(
+                    key: ValueKey(_sort),
+                    items: _sort.apply(p.credits.take(80).toList()),
+                  ),
+                ],
                 const SliverToBoxAdapter(child: SizedBox(height: 80)),
               ],
             ),
@@ -186,6 +169,74 @@ class _PersonPageState extends ConsumerState<PersonPage> {
           ),
         ],
       ),
+    );
+  }
+}
+
+/// "Actor  •  Born 1970-01-01  •  London" with the missing parts left out.
+@visibleForTesting
+String personFacts(Person p) => [
+  ?_blankToNull(p.knownFor),
+  if (_blankToNull(p.birthday) case final b?) 'Born $b',
+  ?_blankToNull(p.placeOfBirth),
+].join('  •  ');
+
+String? _blankToNull(String? s) =>
+    (s == null || s.trim().isEmpty) ? null : s.trim();
+
+/// Biography clamped to six lines. "Read more" only appears when the text
+/// is actually cut off, and expanding animates the height.
+class PersonBio extends StatefulWidget {
+  const PersonBio({super.key, required this.text});
+  final String text;
+
+  static const collapsedLines = 6;
+  static const style = TextStyle(height: 1.6, color: Colors.white70);
+
+  @override
+  State<PersonBio> createState() => _PersonBioState();
+}
+
+class _PersonBioState extends State<PersonBio> {
+  bool _expanded = false;
+
+  @override
+  Widget build(BuildContext context) {
+    return LayoutBuilder(
+      builder: (context, c) {
+        final painter = TextPainter(
+          text: TextSpan(
+            text: widget.text,
+            style: DefaultTextStyle.of(context).style.merge(PersonBio.style),
+          ),
+          maxLines: PersonBio.collapsedLines,
+          textDirection: Directionality.of(context),
+          textScaler: MediaQuery.textScalerOf(context),
+        )..layout(maxWidth: c.maxWidth);
+        final overflows = painter.didExceedMaxLines;
+        painter.dispose();
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            AnimatedSize(
+              duration: Motion.base,
+              curve: Motion.emphasized,
+              alignment: Alignment.topCenter,
+              child: Text(
+                widget.text,
+                maxLines: _expanded ? null : PersonBio.collapsedLines,
+                overflow: _expanded ? null : TextOverflow.fade,
+                style: PersonBio.style,
+              ),
+            ),
+            if (overflows)
+              TextButton(
+                onPressed: () => setState(() => _expanded = !_expanded),
+                child: Text(_expanded ? 'Show less' : 'Read more'),
+              ),
+          ],
+        );
+      },
     );
   }
 }

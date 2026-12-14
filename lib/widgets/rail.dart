@@ -109,15 +109,21 @@ class _RailState extends State<Rail> {
                           children: [
                             Flexible(
                               flex: 12,
-                              child: Text(
-                                widget.title!,
-                                style: AppText.title2,
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
+                              child: Semantics(
+                                header: true,
+                                child: Text(
+                                  widget.title!,
+                                  style: AppText.title2,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                ),
                               ),
                             ),
                             const SizedBox(width: Space.x3),
-                            const Expanded(flex: 1, child: TitleRule()),
+                            const Expanded(
+                              flex: 1,
+                              child: ExcludeSemantics(child: TitleRule()),
+                            ),
                           ],
                         ),
                         if (widget.subtitle != null) ...[
@@ -216,44 +222,54 @@ class _ChevronState extends State<_Chevron> {
       top: 0,
       bottom: 0,
       child: Center(
+        // Hidden chevrons are skipped by screen readers as well as pointers.
         child: IgnorePointer(
           ignoring: !widget.visible,
-          child: AnimatedOpacity(
-            opacity: widget.visible ? 1 : 0,
-            duration: Motion.base,
-            curve: Motion.standard,
-            child: AnimatedScale(
-              scale: widget.visible ? (_hot ? 1.08 : 1) : 0.85,
-              duration: Motion.base,
-              curve: Motion.emphasized,
-              child: MouseRegion(
-                cursor: SystemMouseCursors.click,
-                onEnter: (_) => setState(() => _hot = true),
-                onExit: (_) => setState(() => _hot = false),
-                child: GestureDetector(
-                  onTap: widget.onTap,
-                  child: ClipOval(
-                    child: BackdropFilter(
-                      filter: ImageFilter.blur(sigmaX: 20, sigmaY: 20),
-                      child: Container(
-                        width: 44,
-                        height: 44,
-                        decoration: BoxDecoration(
-                          shape: BoxShape.circle,
-                          color: Colors.black.withValues(
-                            alpha: _hot ? 0.55 : 0.4,
+          child: ExcludeSemantics(
+            excluding: !widget.visible,
+            child: Semantics(
+              button: true,
+              label: widget.left ? 'Scroll back' : 'Scroll forward',
+              onTap: widget.onTap,
+              excludeSemantics: true,
+              child: AnimatedOpacity(
+                opacity: widget.visible ? 1 : 0,
+                duration: Motion.base,
+                curve: Motion.standard,
+                child: AnimatedScale(
+                  scale: widget.visible ? (_hot ? 1.08 : 1) : 0.85,
+                  duration: Motion.base,
+                  curve: Motion.emphasized,
+                  child: MouseRegion(
+                    cursor: SystemMouseCursors.click,
+                    onEnter: (_) => setState(() => _hot = true),
+                    onExit: (_) => setState(() => _hot = false),
+                    child: GestureDetector(
+                      onTap: widget.onTap,
+                      child: ClipOval(
+                        child: BackdropFilter(
+                          filter: ImageFilter.blur(sigmaX: 20, sigmaY: 20),
+                          child: Container(
+                            width: 44,
+                            height: 44,
+                            decoration: BoxDecoration(
+                              shape: BoxShape.circle,
+                              color: Colors.black.withValues(
+                                alpha: _hot ? 0.55 : 0.4,
+                              ),
+                              border: Border.all(
+                                color: Colors.white.withValues(alpha: 0.16),
+                                width: 0.8,
+                              ),
+                            ),
+                            child: Icon(
+                              widget.left
+                                  ? Icons.chevron_left_rounded
+                                  : Icons.chevron_right_rounded,
+                              color: Colors.white,
+                              size: 28,
+                            ),
                           ),
-                          border: Border.all(
-                            color: Colors.white.withValues(alpha: 0.16),
-                            width: 0.8,
-                          ),
-                        ),
-                        child: Icon(
-                          widget.left
-                              ? Icons.chevron_left_rounded
-                              : Icons.chevron_right_rounded,
-                          color: Colors.white,
-                          size: 28,
                         ),
                       ),
                     ),
