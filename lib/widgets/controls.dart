@@ -34,84 +34,91 @@ class _PillState extends State<Pill> {
   Widget build(BuildContext context) {
     final sel = widget.selected;
     final fg = sel ? Colors.black : (_hot ? Colors.white : AppColors.label);
-    return FocusableActionDetector(
-      mouseCursor: SystemMouseCursors.click,
-      onShowHoverHighlight: (v) => setState(() => _hot = v),
-      onShowFocusHighlight: (v) => setState(() => _hot = v),
-      actions: {
-        ActivateIntent: CallbackAction<ActivateIntent>(
-          onInvoke: (_) => widget.onTap?.call(),
-        ),
-      },
-      child: GestureDetector(
-        onTap: widget.onTap,
-        onTapDown: (_) => setState(() => _down = true),
-        onTapUp: (_) => setState(() => _down = false),
-        onTapCancel: () => setState(() => _down = false),
-        child: AnimatedScale(
-          scale: _down ? 0.95 : 1,
-          duration: Motion.fast,
-          curve: Motion.emphasized,
-          child: AnimatedContainer(
-            duration: Motion.base,
+    // Screen readers hear the pill as a button and whether it is the
+    // current filter, not just its text.
+    return Semantics(
+      button: true,
+      selected: sel,
+      enabled: widget.onTap != null,
+      child: FocusableActionDetector(
+        mouseCursor: SystemMouseCursors.click,
+        onShowHoverHighlight: (v) => setState(() => _hot = v),
+        onShowFocusHighlight: (v) => setState(() => _hot = v),
+        actions: {
+          ActivateIntent: CallbackAction<ActivateIntent>(
+            onInvoke: (_) => widget.onTap?.call(),
+          ),
+        },
+        child: GestureDetector(
+          onTap: widget.onTap,
+          onTapDown: (_) => setState(() => _down = true),
+          onTapUp: (_) => setState(() => _down = false),
+          onTapCancel: () => setState(() => _down = false),
+          child: AnimatedScale(
+            scale: _down ? 0.95 : 1,
+            duration: Motion.fast,
             curve: Motion.emphasized,
-            height: widget.dense ? 28 : 34,
-            padding: EdgeInsets.symmetric(horizontal: widget.dense ? 11 : 14),
-            decoration: BoxDecoration(
-              color: sel
-                  ? Colors.white
-                  : Colors.white.withValues(alpha: _hot ? 0.14 : 0.07),
-              borderRadius: BorderRadius.circular(99),
-              boxShadow: [
-                BoxShadow(
-                  color: AppColors.ice.withValues(
-                    alpha: sel ? 0.35 : (_hot ? 0.18 : 0),
-                  ),
-                  blurRadius: sel || _hot ? 18 : 0,
-                  spreadRadius: -4,
-                ),
-              ],
-            ),
-            foregroundDecoration: sel
-                ? null
-                : BoxDecoration(
-                    borderRadius: BorderRadius.circular(99),
-                    border: Border.all(
-                      color: _hot
-                          ? AppColors.ice.withValues(alpha: 0.55)
-                          : Colors.white.withValues(alpha: 0.09),
-                      width: 0.9,
+            child: AnimatedContainer(
+              duration: Motion.base,
+              curve: Motion.emphasized,
+              height: widget.dense ? 28 : 34,
+              padding: EdgeInsets.symmetric(horizontal: widget.dense ? 11 : 14),
+              decoration: BoxDecoration(
+                color: sel
+                    ? Colors.white
+                    : Colors.white.withValues(alpha: _hot ? 0.14 : 0.07),
+                borderRadius: BorderRadius.circular(99),
+                boxShadow: [
+                  BoxShadow(
+                    color: AppColors.ice.withValues(
+                      alpha: sel ? 0.35 : (_hot ? 0.18 : 0),
                     ),
+                    blurRadius: sel || _hot ? 18 : 0,
+                    spreadRadius: -4,
                   ),
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                if (widget.icon != null) ...[
-                  Icon(
-                    widget.icon,
-                    size: widget.dense ? 13 : 15,
-                    color: sel ? Colors.black : AppColors.textDim,
-                  ),
-                  const SizedBox(width: 5),
                 ],
-                Flexible(
-                  child: AnimatedDefaultTextStyle(
-                    duration: Motion.base,
-                    style: TextStyle(
-                      fontFamily: 'Inter',
-                      fontSize: widget.dense ? 12 : 13,
-                      fontWeight: FontWeight.w600,
-                      letterSpacing: -0.1,
-                      color: fg,
+              ),
+              foregroundDecoration: sel
+                  ? null
+                  : BoxDecoration(
+                      borderRadius: BorderRadius.circular(99),
+                      border: Border.all(
+                        color: _hot
+                            ? AppColors.ice.withValues(alpha: 0.55)
+                            : Colors.white.withValues(alpha: 0.09),
+                        width: 0.9,
+                      ),
                     ),
-                    child: Text(
-                      widget.label,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  if (widget.icon != null) ...[
+                    Icon(
+                      widget.icon,
+                      size: widget.dense ? 13 : 15,
+                      color: sel ? Colors.black : AppColors.textDim,
+                    ),
+                    const SizedBox(width: 5),
+                  ],
+                  Flexible(
+                    child: AnimatedDefaultTextStyle(
+                      duration: Motion.base,
+                      style: TextStyle(
+                        fontFamily: 'Inter',
+                        fontSize: widget.dense ? 12 : 13,
+                        fontWeight: FontWeight.w600,
+                        letterSpacing: -0.1,
+                        color: fg,
+                      ),
+                      child: Text(
+                        widget.label,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
                     ),
                   ),
-                ),
-              ],
+                ],
+              ),
             ),
           ),
         ),
