@@ -284,6 +284,7 @@ class TmdbClient implements MetadataProvider {
     'marvel studios': 'Marvel Cinematic Universe',
     'dc studios': 'DC Universe',
     'dc films': 'DC Universe',
+    'marvel television': 'Marvel Cinematic Universe',
   };
 
   /// Visible for tests.

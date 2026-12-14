@@ -1,5 +1,6 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../core/diagnostics.dart';
 import '../core/settings.dart';
 import 'cinemeta_client.dart';
 import 'metadata_provider.dart';
@@ -148,14 +149,81 @@ final genreByNameProvider = FutureProvider.family<Genre, GenreLookup>((
   return Genre(a.name, a.name);
 });
 
-/// "More from this franchise" for a title (TMDB only; Cinemeta has no
-/// franchise data). Null when the title isn't part of one.
+/// "More from this franchise" for a title. With TMDB: the collection and
+/// shared universe (MCU and friends). Otherwise, or when TMDB knows of
+/// none: titles that share the franchise's name ("Iron Man" → "Iron Man 2",
+/// "Star Trek: Discovery" → "Star Trek: Picard"). Null when there's none.
 final franchiseProvider = FutureProvider.family<Franchise?, MediaDetails>((
   ref,
   d,
 ) async {
   final f = d.franchise;
   final p = ref.watch(metadataProvider);
-  if (f == null || p is! TmdbClient) return null;
-  return p.franchise(f, self: d.item.key);
+  final title = d.item.title;
+  Franchise? out;
+  if (f != null && p is TmdbClient) {
+    try {
+      out = await p.franchise(f, self: d.item.key);
+    } catch (e) {
+      diag.warn('Franchise', '"$title": TMDB lookup failed: $e');
+    }
+  }
+  if (out == null) {
+    try {
+      out = await franchiseByName(p, d.item);
+    } catch (e) {
+      diag.warn('Franchise', '"$title": name search failed: $e');
+    }
+  }
+  diag.log(
+    'Franchise',
+    out == null
+        ? '"$title": no franchise (${f == null ? 'no TMDB collection or universe' : 'TMDB returned nothing'}, no name matches)'
+        : '"$title": ${out.name}, ${out.items.length} titles',
+  );
+  return out;
 });
+
+/// The franchise part of a title, when the title says it has one:
+/// "Harry Potter and the Goblet of Fire" → "Harry Potter",
+/// "Transformers: Dark of the Moon" → "Transformers", "Iron Man 3" →
+/// "Iron Man". Null for titles with no such marker.
+String? franchiseStem(String title) {
+  final t = title.trim();
+  final cut = RegExp(
+    r'(:| - | – | and the | Part [0-9IVX]+\b| Chapter [0-9IVX]+\b)',
+    caseSensitive: false,
+  ).firstMatch(t);
+  if (cut != null && cut.start >= 3) return t.substring(0, cut.start).trim();
+  final numbered = RegExp(r'^(.{3,}?)\s+(\d{1,2}|[IVX]{1,4})$').firstMatch(t);
+  if (numbered != null) return numbered.group(1)!.trim();
+  return null;
+}
+
+/// Whether [candidate] is an entry of the franchise named [stem].
+bool isFranchiseEntry(String stem, String candidate) {
+  final s = stem.toLowerCase();
+  final c = candidate.toLowerCase().trim();
+  if (c == s) return true;
+  if (!c.startsWith(s)) return false;
+  return RegExp(
+    r'^(:| - | – | and the | part [0-9ivx]+\b| chapter [0-9ivx]+\b|\s+(\d{1,2}|[ivx]{1,4})\b)',
+  ).hasMatch(c.substring(s.length));
+}
+
+/// Name-based franchise lookup through any metadata provider.
+Future<Franchise?> franchiseByName(MetadataProvider p, MediaItem item) async {
+  final stem = franchiseStem(item.title) ?? item.title;
+  if (stem.length < 3) return null;
+  final results = await p.search(stem);
+  final seen = <String>{item.key};
+  final items = [
+    for (final r in results)
+      if (r.posterUrl != null &&
+          isFranchiseEntry(stem, r.title) &&
+          seen.add(r.key))
+        r,
+  ]..sort((a, b) => (a.year ?? 9999).compareTo(b.year ?? 9999));
+  if (items.isEmpty) return null;
+  return Franchise(name: stem, items: items);
+}
