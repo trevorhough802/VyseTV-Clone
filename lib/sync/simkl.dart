@@ -5,6 +5,7 @@ import 'package:dio/dio.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../core/profiles.dart';
 import '../core/settings.dart';
 import '../features/history/history_store.dart';
 import '../features/library/library_store.dart';
@@ -292,10 +293,17 @@ class SimklNotifier extends Notifier<SimklSession?> {
 
   SimklApi get api => SimklApi(clientId);
 
+  /// Each profile signs in to its own Simkl account.
+  String get _key =>
+      Profile.scopedKey(_prefKey, ref.read(currentProfileIdProvider));
+
   @override
   SimklSession? build() {
+    final profile = ref.watch(currentProfileIdProvider);
     return SimklSession.fromJson(
-      ref.watch(sharedPrefsProvider).getString(_prefKey),
+      ref
+          .watch(sharedPrefsProvider)
+          .getString(Profile.scopedKey(_prefKey, profile)),
     );
   }
 
@@ -303,9 +311,7 @@ class SimklNotifier extends Notifier<SimklSession?> {
 
   void _save(SimklSession? s) {
     final p = ref.read(sharedPrefsProvider);
-    s == null
-        ? p.remove(_prefKey)
-        : p.setString(_prefKey, jsonEncode(s.toJson()));
+    s == null ? p.remove(_key) : p.setString(_key, jsonEncode(s.toJson()));
     state = s;
   }
 
@@ -485,6 +491,7 @@ final simklConnectedProvider = Provider<bool>(
 class SimklLibraryNotifier extends AsyncNotifier<List<LibraryEntry>> {
   @override
   Future<List<LibraryEntry>> build() async {
+    ref.watch(currentProfileIdProvider); // Refetch on a profile switch.
     if (!ref.watch(simklProvider.select((s) => s != null))) return const [];
     return ref.read(simklProvider.notifier).fetchLibrary();
   }
@@ -499,6 +506,7 @@ final simklLibraryProvider =
 
 /// The user's paused playbacks on Simkl.
 final simklPlaybackProvider = FutureProvider<List<WatchProgress>>((ref) async {
+  ref.watch(currentProfileIdProvider); // Refetch on a profile switch.
   if (!ref.watch(simklProvider.select((s) => s != null))) return const [];
   return ref.read(simklProvider.notifier).fetchPlayback();
 });

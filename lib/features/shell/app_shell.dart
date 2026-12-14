@@ -5,12 +5,15 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../core/profiles.dart';
 import '../../core/settings.dart';
 import '../../core/theme.dart';
 import '../../sync/simkl.dart';
 import '../../widgets/controls.dart';
 import '../../widgets/effects.dart';
 import '../../widgets/update_banner.dart';
+import '../profiles/profile_avatar.dart';
+import '../profiles/profile_switcher.dart';
 import '../search/search_page.dart';
 
 /// Branch indexes, matching the router's order.
@@ -737,34 +740,71 @@ class _RoundButtonState extends State<_RoundButton> {
   );
 }
 
-/// Simkl account chip: shown when connected.
-class _Account extends ConsumerWidget {
+/// The active profile's avatar; opens the profile switcher. A small
+/// accent dot shows when this profile is synced with Simkl.
+class _Account extends ConsumerStatefulWidget {
   const _Account();
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final s = ref.watch(simklProvider);
-    if (s == null) return const SizedBox.shrink();
-    final name = s.user ?? 'Simkl';
+  ConsumerState<_Account> createState() => _AccountState();
+}
+
+class _AccountState extends ConsumerState<_Account> {
+  bool _hot = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final profile = ref.watch(currentProfileProvider);
+    final simkl = ref.watch(simklProvider);
+    final tip = simkl == null
+        ? 'Profile: ${profile.name}'
+        : 'Profile: ${profile.name} · Simkl: ${simkl.user ?? 'connected'}';
     return Padding(
       padding: const EdgeInsets.only(left: Space.x2),
       child: Tooltip(
-        message: 'Synced with Simkl as $name',
-        child: Container(
-          width: 42,
-          height: 42,
-          alignment: Alignment.center,
-          decoration: const BoxDecoration(
-            shape: BoxShape.circle,
-            gradient: LinearGradient(
-              begin: Alignment.topLeft,
-              end: Alignment.bottomRight,
-              colors: [Color(0xFF5E5CE6), Color(0xFF0A84FF)],
+        message: tip,
+        waitDuration: const Duration(milliseconds: 500),
+        excludeFromSemantics: true,
+        child: Semantics(
+          button: true,
+          label: '$tip. Switch profile',
+          excludeSemantics: true,
+          child: FocusableActionDetector(
+            mouseCursor: SystemMouseCursors.click,
+            onShowHoverHighlight: (v) => setState(() => _hot = v),
+            onShowFocusHighlight: (v) => setState(() => _hot = v),
+            actions: {
+              ActivateIntent: CallbackAction<ActivateIntent>(
+                onInvoke: (_) => showProfileSwitcher(context),
+              ),
+            },
+            child: GestureDetector(
+              onTap: () => showProfileSwitcher(context),
+              child: AnimatedScale(
+                scale: _hot ? 1.06 : 1,
+                duration: Motion.base,
+                curve: Motion.emphasized,
+                child: ProfileAvatar(
+                  profile: profile,
+                  size: 40,
+                  lit: _hot,
+                  badge: simkl == null
+                      ? null
+                      : Container(
+                          width: 11,
+                          height: 11,
+                          decoration: BoxDecoration(
+                            shape: BoxShape.circle,
+                            color: AppColors.green,
+                            border: Border.all(
+                              color: AppColors.background,
+                              width: 2,
+                            ),
+                          ),
+                        ),
+                ),
+              ),
             ),
-          ),
-          child: Text(
-            name.characters.first.toUpperCase(),
-            style: AppText.headline.copyWith(fontWeight: FontWeight.w700),
           ),
         ),
       ),
@@ -884,9 +924,18 @@ class _TabBar extends StatelessWidget {
                             excludeSemantics: true,
                             label: d.label,
                             onTap: () => onTap(d.index),
+                            hint: d == _settings
+                                ? 'Long press to switch profile'
+                                : null,
+                            onLongPress: d == _settings
+                                ? () => showProfileSwitcher(context)
+                                : null,
                             child: GestureDetector(
                               behavior: HitTestBehavior.opaque,
                               onTap: () => onTap(d.index),
+                              onLongPress: d == _settings
+                                  ? () => showProfileSwitcher(context)
+                                  : null,
                               child: Column(
                                 mainAxisAlignment: MainAxisAlignment.center,
                                 children: [

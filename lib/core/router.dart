@@ -7,6 +7,7 @@ import '../features/home/home_page.dart';
 import '../features/library/library_page.dart';
 import '../features/person/person_page.dart';
 import '../features/player/player_page.dart';
+import '../features/profiles/manage_profiles_page.dart';
 import '../features/search/search_page.dart';
 import '../features/settings/settings_page.dart';
 import '../features/shell/app_shell.dart';
@@ -105,6 +106,11 @@ final appRouter = GoRouter(
       redirect: (_, s) => s.extra is PlayableStream ? null : '/home',
       pageBuilder: (_, s) =>
           _zoomPage(s, PlayerPage(stream: s.extra! as PlayableStream)),
+    ),
+    GoRoute(
+      path: '/profiles',
+      parentNavigatorKey: rootNavigatorKey,
+      pageBuilder: (_, s) => _zoomPage(s, const ManageProfilesPage()),
     ),
     GoRoute(
       path: '/person/:id',

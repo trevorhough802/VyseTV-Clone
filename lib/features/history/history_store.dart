@@ -1,6 +1,7 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:sembast/sembast_io.dart';
 
+import '../../core/profiles.dart';
 import '../../metadata/models.dart';
 import '../../sources/models.dart';
 import '../../sync/simkl.dart';
@@ -78,9 +79,10 @@ class WatchProgress {
 }
 
 class HistoryStore {
-  HistoryStore(this._db);
+  HistoryStore(this._db, {String name = 'history'})
+    : _store = stringMapStoreFactory.store(name);
   final Database _db;
-  final _store = stringMapStoreFactory.store('history');
+  final StoreRef<String, Map<String, Object?>> _store;
 
   Future<WatchProgress?> get(StreamRequest r) async {
     final v = await _store
@@ -107,7 +109,10 @@ class HistoryStore {
 }
 
 final historyStoreProvider = Provider<HistoryStore>(
-  (ref) => HistoryStore(ref.watch(databaseProvider)),
+  (ref) => HistoryStore(
+    ref.watch(databaseProvider),
+    name: Profile.scopedKey('history', ref.watch(currentProfileIdProvider)),
+  ),
 );
 
 final historyProvider = StreamProvider<List<WatchProgress>>(
