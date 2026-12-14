@@ -348,11 +348,42 @@ final sourcesProvider = NotifierProvider.autoDispose
     .family<SourcesNotifier, SourcesState, StreamRequest>(SourcesNotifier.new);
 
 /// Turns a picked source into something the player can open.
+///
+/// Results are remembered for a while, so a source resolved in the
+/// background (the Sources panel pre-resolves the best one) opens at once
+/// when it is picked, and replaying it skips the TorBox round trips.
 class StreamResolver {
   StreamResolver(this._torbox);
   final TorboxClient? _torbox;
 
-  Future<PlayableStream> resolve(StreamSource s, StreamRequest r) async {
+  static final _cache = <String, (DateTime, Future<PlayableStream>)>{};
+  static const _ttl = Duration(minutes: 45);
+
+  static String _key(StreamSource s, StreamRequest r) =>
+      '${s.dedupeKey}|${r.item.key}|${r.season}|${r.episode}';
+
+  /// True when [s] is already resolved (or resolving).
+  bool isWarm(StreamSource s, StreamRequest r) {
+    final hit = _cache[_key(s, r)];
+    return hit != null && DateTime.now().difference(hit.$1) < _ttl;
+  }
+
+  Future<PlayableStream> resolve(StreamSource s, StreamRequest r) {
+    final key = _key(s, r);
+    final hit = _cache[key];
+    if (hit != null && DateTime.now().difference(hit.$1) < _ttl) {
+      return hit.$2;
+    }
+    final future = _resolve(s, r);
+    _cache[key] = (DateTime.now(), future);
+    future.catchError((Object _) {
+      _cache.remove(key);
+      return PlayableStream(url: '', request: r, source: s);
+    });
+    return future;
+  }
+
+  Future<PlayableStream> _resolve(StreamSource s, StreamRequest r) async {
     if (s.url != null) {
       return PlayableStream(
         url: s.url!,

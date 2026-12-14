@@ -13,6 +13,7 @@ import '../../sources/torznab.dart';
 import '../../sync/simkl.dart';
 import '../../widgets/controls.dart';
 import '../../widgets/effects.dart';
+import '../player/player_prefs.dart';
 import 'addons_section.dart';
 import 'diagnostics_section.dart';
 import 'plugins_section.dart';
@@ -210,11 +211,179 @@ final _categories = <_Category>[
     },
   ),
   _Category(
-    id: 'playback',
-    title: 'Playback and look',
-    blurb: 'Trailers, sound and motion.',
+    id: 'player',
+    title: 'Player',
+    blurb: 'Start speed, seeking, languages, chapters and skipping.',
     icon: Icons.play_circle_fill_rounded,
     tint: const Color(0xFFFF375F),
+    status: (ref) => ref.watch(playerPrefsProvider).startup.label,
+    build: (context, ref) {
+      final p = ref.watch(playerPrefsProvider);
+      final n = ref.read(playerPrefsProvider.notifier);
+      String sub(String v) => switch (v) {
+        subsOff => 'Off',
+        subsForcedOnly => 'Forced only',
+        _ => v,
+      };
+      return [
+        SettingsGroup(
+          title: 'Speed',
+          footer:
+              'Preloading opens the best instant source in the background '
+              'while the Sources panel is open, so Play starts right away. '
+              'It uses a little data even if you pick something else.',
+          padded: false,
+          children: [
+            SettingsChoice<StartupMode>(
+              title: 'Start and buffering',
+              subtitle: p.startup.blurb,
+              value: p.startup,
+              options: StartupMode.values,
+              labelOf: (m) => m.label,
+              onChanged: n.setStartup,
+            ),
+            const SettingsDivider(),
+            SettingsSwitch(
+              title: 'Preload the best source',
+              value: p.preload,
+              onChanged: n.setPreload,
+            ),
+            const SettingsDivider(),
+            SettingsSwitch(
+              title: 'Hardware decoding',
+              subtitle:
+                  'Uses the GPU (D3D11 on Windows, MediaCodec on Android). '
+                  'Turn off only if video shows glitches or green frames.',
+              value: p.hardwareDecoding,
+              onChanged: n.setHardwareDecoding,
+            ),
+          ],
+        ),
+        SettingsGroup(
+          title: 'Seeking',
+          padded: false,
+          children: [
+            SettingsSwitch(
+              title: 'Fast seeking',
+              subtitle:
+                  'Seek-bar jumps land on the nearest keyframe, much faster '
+                  'on streams. 10-second skips stay exact.',
+              value: p.fastSeek,
+              onChanged: n.setFastSeek,
+            ),
+            const SettingsDivider(),
+            SettingsSwitch(
+              title: 'Thumbnails while seeking',
+              subtitle: 'Shows a preview frame above the seek bar.',
+              value: p.thumbnails,
+              onChanged: n.setThumbnails,
+            ),
+            const SettingsDivider(),
+            SettingsSwitch(
+              title: 'Chapter marks on the seek bar',
+              subtitle:
+                  'Chapter names show while seeking, and the previous/next '
+                  'chapter buttons (Shift+arrow keys) jump between them.',
+              value: p.chapterMarks,
+              onChanged: n.setChapterMarks,
+            ),
+          ],
+        ),
+        SettingsGroup(
+          title: 'Languages',
+          footer:
+              'Used whenever a stream has a matching track. If the file has '
+              'no subtitles in your language, one from your subtitle addons '
+              'is used instead.',
+          padded: false,
+          children: [
+            SettingsChoice<String>(
+              title: 'Audio',
+              value: p.audioLanguage,
+              options: ['', for (final l in trackLanguages) l.name],
+              labelOf: (v) => v.isEmpty ? 'Original (file default)' : v,
+              onChanged: n.setAudioLanguage,
+            ),
+            const SettingsDivider(),
+            SettingsChoice<String>(
+              title: 'Subtitles',
+              value: p.subtitleLanguage,
+              options: [
+                subsForcedOnly,
+                subsOff,
+                for (final l in trackLanguages) l.name,
+              ],
+              labelOf: sub,
+              onChanged: n.setSubtitleLanguage,
+            ),
+          ],
+        ),
+        SettingsGroup(
+          title: 'Skipping',
+          footer:
+              'Times come from the file\'s chapter markers first, then '
+              'TheIntroDB and IntroDB. With post-credits protection, '
+              'skipping credits lands on any scene after them instead of '
+              'jumping past it, and movies TMDB marks as having a scene '
+              'during or after the credits are never skipped to the end.',
+          padded: false,
+          children: [
+            SettingsChoice<SkipMode>(
+              title: 'Intros',
+              value: p.skipIntro,
+              options: SkipMode.values,
+              labelOf: (m) => m.label,
+              onChanged: n.setSkipIntro,
+            ),
+            const SettingsDivider(),
+            SettingsChoice<SkipMode>(
+              title: 'Recaps',
+              value: p.skipRecap,
+              options: SkipMode.values,
+              labelOf: (m) => m.label,
+              onChanged: n.setSkipRecap,
+            ),
+            const SettingsDivider(),
+            SettingsChoice<SkipMode>(
+              title: 'Credits and previews',
+              value: p.skipCredits,
+              options: SkipMode.values,
+              labelOf: (m) => m.label,
+              onChanged: n.setSkipCredits,
+            ),
+            const SettingsDivider(),
+            SettingsSwitch(
+              title: 'Protect post-credits scenes',
+              value: p.protectPostCredits,
+              onChanged: n.setProtectPostCredits,
+            ),
+            const SettingsDivider(),
+            SettingsSwitch(
+              title: 'Play the next episode automatically',
+              subtitle:
+                  'Counts down when the credits start, then plays the best '
+                  'instant source for the next episode.',
+              value: p.autoNext,
+              onChanged: n.setAutoNext,
+            ),
+            const SettingsDivider(),
+            SettingsSwitch(
+              title: 'Look up intro and credits times online',
+              subtitle: 'Asks TheIntroDB and IntroDB by IMDb/TMDB id.',
+              value: p.onlineTimestamps,
+              onChanged: n.setOnlineTimestamps,
+            ),
+          ],
+        ),
+      ];
+    },
+  ),
+  _Category(
+    id: 'playback',
+    title: 'Trailers and look',
+    blurb: 'Trailers, sound and motion.',
+    icon: Icons.movie_filter_rounded,
+    tint: const Color(0xFFFF9F0A),
     build: (context, ref) {
       final s = ref.watch(settingsProvider);
       final n = ref.read(settingsProvider.notifier);

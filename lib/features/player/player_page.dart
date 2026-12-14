@@ -10,6 +10,7 @@ import 'package:media_kit/media_kit.dart';
 import 'package:media_kit_video/media_kit_video.dart';
 
 import '../../core/diagnostics.dart';
+import '../../core/settings.dart';
 import '../../core/theme.dart';
 import '../../platform/discord_presence.dart';
 import '../../sources/models.dart';
@@ -19,16 +20,18 @@ import '../../widgets/effects.dart';
 import '../../widgets/player_controls.dart' show formatDuration;
 import '../history/history_store.dart';
 import '../sources/source_picker.dart';
-
-extension<T extends Object> on T {
-  R let<R>(R Function(T) f) => f(this);
-}
+import 'player_engine.dart';
+import 'player_prefs.dart';
+import 'seek_preview.dart';
+import 'skip_button.dart';
+import 'skip_segments.dart';
 
 bool get _isDesktop =>
     !kIsWeb && (Platform.isWindows || Platform.isLinux || Platform.isMacOS);
 
 /// Full-screen hardware-accelerated player with auto-hiding controls,
-/// track and subtitle selection, speed, fit, resume and next episode.
+/// chapters, seek thumbnails, intro/credits skipping, track and subtitle
+/// selection, speed, fit, resume and next episode.
 class PlayerPage extends ConsumerStatefulWidget {
   const PlayerPage({super.key, required this.stream});
   final PlayableStream stream;
@@ -38,33 +41,28 @@ class PlayerPage extends ConsumerStatefulWidget {
 }
 
 class _PlayerPageState extends ConsumerState<PlayerPage> {
-  late final Player _player = Player(
-    configuration: PlayerConfiguration(
-      title: widget.stream.request.label,
-      bufferSize: 64 * 1024 * 1024,
-      logLevel: MPVLogLevel.warn,
-    ),
-  );
+  // Captured up front: Riverpod forbids `ref` once the page is unmounting,
+  // and dispose must still save progress and stop playback.
+  late final PlayerPrefs _prefs = ref.read(playerPrefsProvider);
+  late final PlayerWarmup _warmup = ref.read(playerWarmupProvider);
 
-  /// Browser-like user agent: some hosts and CDNs refuse mpv's default.
-  static const _userAgent =
-      'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 '
-      '(KHTML, like Gecko) Chrome/131.0 Safari/537.36';
+  /// A preloaded engine when the Sources panel already opened this stream
+  /// in the background, otherwise the warm spare.
+  late final ({PlayerEngine engine, bool prepared}) _taken = _warmup.take(
+    widget.stream,
+  );
+  PlayerEngine get _engine => _taken.engine;
+  Player get _player => _engine.player;
+  VideoController get _video => _engine.video;
 
   /// mpv reports many recoverable problems as errors (a hardware decoder
   /// falling back to software, one failed subtitle or audio track, a
-  /// dropped connection it reconnects). Those used to cover the video with
-  /// "Playback failed" even though it went on playing. Now only a stream
-  /// that never starts counts as failed.
+  /// dropped connection it reconnects). Only a stream that never starts
+  /// counts as failed.
   final _errors = <String>[];
   Timer? _failTimer;
   bool _started = false;
-  late final VideoController _video = VideoController(
-    _player,
-    configuration: const VideoControllerConfiguration(
-      enableHardwareAcceleration: true,
-    ),
-  );
+  final _pageWatch = Stopwatch()..start();
 
   final _focus = FocusNode();
   final _subs = <StreamSubscription<dynamic>>[];
@@ -79,11 +77,22 @@ class _PlayerPageState extends ConsumerState<PlayerPage> {
   Timer? _toastTimer;
   int? _seekFlash; // -1 back, 1 forward
   List<ExternalSubtitle> _externalSubs = const [];
-  bool _resumed = false;
+  bool _durationKnown = false;
   bool _closed = false;
+  bool _nextStarted = false;
 
-  // Captured up front: Riverpod forbids `ref` once the page is unmounting,
-  // and dispose must still save progress and stop playback.
+  // Chapters and skippable segments.
+  List<Chapter> _chapters = const [];
+  List<SkipSegment> _segments = const [];
+  Stingers _stingers = const Stingers();
+  SkipAction? _skip;
+  final _autoSkipped = <String>{};
+  String? _dismissedSkip;
+  int _chapterIdx = -1;
+
+  SeekPreview? _preview;
+  Timer? _previewTimer;
+
   late final HistoryStore _history = ref.read(historyStoreProvider);
   late final DiscordPresence _discord = ref.read(discordPresenceProvider);
   late final SimklScrobbler? _scrobbler = ref.read(simklConnectedProvider)
@@ -93,16 +102,20 @@ class _PlayerPageState extends ConsumerState<PlayerPage> {
     context,
     listen: false,
   );
+  late final String _tmdbKey = ref.read(settingsProvider).tmdbKey;
 
   StreamRequest get _request => widget.stream.request;
 
   @override
   void initState() {
     super.initState();
+    _prefs;
+    _taken;
     _history;
     _discord;
     _scrobbler;
     _container;
+    _tmdbKey;
     SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersiveSticky);
     _subs
       ..add(
@@ -127,20 +140,14 @@ class _PlayerPageState extends ConsumerState<PlayerPage> {
           }
         }),
       )
+      ..add(_player.stream.position.listen(_onPosition))
       ..add(
-        _player.stream.position.listen((p) {
-          if (!_started && p > Duration.zero) {
-            _started = true;
-            _failTimer?.cancel();
-            diag.log('Player', 'Playing after ${elapsed(_openWatch)}');
-            if (_error != null && mounted) setState(() => _error = null);
-          }
+        _player.stream.duration.listen((d) {
+          if (d > Duration.zero) _onDuration();
         }),
       )
       ..add(
-        _player.stream.duration.listen((d) {
-          if (d > Duration.zero) _maybeResume();
-        }),
+        _player.stream.tracks.listen((_) => _applyExternalSubtitleDefault()),
       )
       ..add(
         _player.stream.completed.listen((done) {
@@ -148,6 +155,7 @@ class _PlayerPageState extends ConsumerState<PlayerPage> {
             _saveProgress();
             _scrobbler?.stop(100);
             setState(() => _controlsVisible = true);
+            if (_prefs.autoNext && _nextEpisode != null) _goNext();
           }
         }),
       )
@@ -177,39 +185,75 @@ class _PlayerPageState extends ConsumerState<PlayerPage> {
     _loadExternalSubtitles();
   }
 
-  final _openWatch = Stopwatch();
-
   Future<void> _open() async {
-    final headers = {...widget.stream.headers};
-    final hasUa = headers.keys.any((k) => k.toLowerCase() == 'user-agent');
-    final p = _player.platform;
-    if (p is NativePlayer) {
-      try {
-        if (!hasUa) await p.setProperty('user-agent', _userAgent);
-        await p.setProperty('network-timeout', '30');
-        // Reconnect dropped HTTP connections instead of ending playback.
-        await p.setProperty(
-          'stream-lavf-o',
-          'reconnect=1,reconnect_streamed=1,reconnect_delay_max=5',
-        );
-      } catch (e) {
-        diag.warn('Player', 'mpv options: $e');
+    final s = widget.stream;
+    final uri = Uri.tryParse(s.url);
+    if (_taken.prepared) {
+      diag.log(
+        'Player',
+        'Using preloaded ${s.source.provider} stream (opened '
+            '${elapsed(_engine.openWatch)} ago)',
+      );
+      await _player.play();
+      // The background open may already know all of this.
+      if (_player.state.duration > Duration.zero) _onDuration();
+      if (_player.state.position > Duration.zero && _player.state.playing) {
+        _onPosition(_player.state.position);
       }
+      return;
     }
-    final uri = Uri.tryParse(widget.stream.url);
+    // Start at the saved spot instead of opening at 0 and seeking.
+    final saved = await _history.get(_request);
+    final start = saved != null && saved.resumable ? saved.position : null;
     diag.log(
       'Player',
-      'Opening ${widget.stream.source.provider} stream from '
-          '${uri?.host ?? '?'}${headers.isEmpty ? '' : ' with ${headers.length} headers'}',
+      'Opening ${s.source.provider} stream from ${uri?.host ?? '?'}'
+          '${s.headers.isEmpty ? '' : ' with ${s.headers.length} headers'}'
+          '${start == null ? '' : ' at ${formatDuration(start)}'}',
     );
-    _openWatch.start();
-    await _player.open(Media(widget.stream.url, httpHeaders: headers));
+    if (!mounted || _closed) return;
+    await _engine.open(s, _prefs, start: start, play: true);
+  }
+
+  void _onPosition(Duration p) {
+    if (!_started && p > Duration.zero && _player.state.playing) {
+      _started = true;
+      _failTimer?.cancel();
+      diag.log('Player', 'Playing after ${elapsed(_pageWatch)}');
+      _logDecoder();
+      if (_error != null && mounted) setState(() => _error = null);
+      if (_prefs.thumbnails) {
+        _previewTimer = Timer(const Duration(seconds: 3), () {
+          if (_closed || !mounted) return;
+          setState(() => _preview = SeekPreview(widget.stream, _prefs));
+          _preview!.start();
+        });
+      }
+    }
+    _updateSkip(p);
+    final ci = chapterIndexAt(_chapters, p);
+    if (ci != _chapterIdx && mounted) setState(() => _chapterIdx = ci);
+  }
+
+  Future<void> _logDecoder() async {
+    final p = _player.platform;
+    if (p is! NativePlayer) return;
+    try {
+      final hw = await p.getProperty('hwdec-current');
+      final codec = await p.getProperty('video-codec');
+      final w = _player.state.width, h = _player.state.height;
+      diag.log(
+        'Player',
+        'Decoder: ${hw.isEmpty || hw == 'no' ? 'software' : 'hardware ($hw)'}'
+            ' · $codec${w != null ? ' · ${w}x$h' : ''}',
+      );
+    } catch (_) {}
   }
 
   void _checkStarted() {
     if (_started || !mounted || _closed) return;
     final why = _errors.isEmpty ? 'The stream never started.' : _errors.last;
-    diag.error('Player', 'Gave up after ${elapsed(_openWatch)}: $why');
+    diag.error('Player', 'Gave up after ${elapsed(_pageWatch)}: $why');
     setState(() => _error = why);
   }
 
@@ -219,14 +263,16 @@ class _PlayerPageState extends ConsumerState<PlayerPage> {
     return s.position.inMilliseconds / s.duration.inMilliseconds * 100;
   }
 
-  Future<void> _maybeResume() async {
-    if (_resumed) return;
-    _resumed = true;
+  Future<void> _onDuration() async {
+    if (_durationKnown) return;
+    _durationKnown = true;
     if (_player.state.playing) _scrobbler?.playing(true, _percent);
-    var target = (await _history.get(_request))
-        ?.let((saved) => saved.resumable ? saved.position : null);
-    // Nothing on this device: pick up where Simkl says the user paused.
-    if (target == null && _scrobbler != null) {
+    final pos = _player.state.position;
+    if (pos > const Duration(seconds: 10)) {
+      // Opened at the saved spot.
+      _showToast('Resumed from ${formatDuration(pos)}');
+    } else if (_scrobbler != null) {
+      // Nothing on this device: pick up where Simkl says the user paused.
       final remote = _container
           .read(simklPlaybackProvider)
           .value
@@ -238,13 +284,120 @@ class _PlayerPageState extends ConsumerState<PlayerPage> {
           )
           .firstOrNull;
       if (remote != null && remote.fraction > 0.01 && !remote.watched) {
-        target = _player.state.duration * remote.fraction;
+        final target = _player.state.duration * remote.fraction;
+        await _seekTo(target, exact: false);
+        if (mounted) _showToast('Resumed from ${formatDuration(target)}');
       }
     }
-    if (target != null && mounted) {
-      await _player.seek(target);
-      _showToast('Resumed from ${formatDuration(target)}');
+    await _loadSegments();
+  }
+
+  Future<void> _loadSegments() async {
+    final chapters = await readChapters(_player);
+    if (!mounted || _closed) return;
+    final fromChapters = segmentsFromChapters(chapters);
+    setState(() {
+      _chapters = chapters;
+      _chapterIdx = chapterIndexAt(chapters, _player.state.position);
+      _segments = fromChapters;
+    });
+    if (chapters.isNotEmpty) {
+      diag.log(
+        'Player',
+        '${chapters.length} chapters'
+            '${fromChapters.isEmpty ? '' : ', skippable: ${fromChapters.map((s) => s.kind.name).join(', ')}'}',
+      );
     }
+    final lookup = SegmentLookup();
+    final duration = _player.state.duration;
+    final results = await Future.wait([
+      if (_prefs.onlineTimestamps) ...[
+        lookup.theIntroDb(_request, duration),
+        lookup.introDb(_request),
+      ],
+    ]);
+    final stingers = await lookup.stingers(_request, _tmdbKey);
+    if (!mounted || _closed) return;
+    final merged = mergeSegments([fromChapters, ...results]);
+    setState(() {
+      _segments = merged;
+      _stingers = stingers;
+    });
+    final online = merged.where((s) => s.source != 'chapters').toList();
+    if (online.isNotEmpty || stingers.any) {
+      diag.log(
+        'Skip',
+        [
+          for (final s in online)
+            '${s.kind.name} ${formatDuration(s.start)}'
+                '-${s.end == null ? 'end' : formatDuration(s.end!)} (${s.source})',
+          if (stingers.during) 'TMDB: scene during credits',
+          if (stingers.after) 'TMDB: scene after credits',
+        ].join(' · '),
+      );
+    }
+  }
+
+  void _updateSkip(Duration pos) {
+    if (!_durationKnown || _closed) return;
+    final action = skipActionAt(
+      segments: _segments,
+      pos: pos,
+      duration: _player.state.duration,
+      prefs: _prefs,
+      hasNext: _nextEpisode != null,
+      stingers: _stingers,
+    );
+    final id = action == null ? null : '${action.segment.id}:${action.label}';
+    final oldId = _skip == null ? null : '${_skip!.segment.id}:${_skip!.label}';
+    if (id != oldId && mounted) setState(() => _skip = action);
+    // Auto-skip once per segment; going back into it plays it.
+    if (action != null &&
+        action.auto &&
+        action.seekTo != null &&
+        _autoSkipped.add(action.segment.id)) {
+      _runSkip(action, automatic: true);
+    }
+  }
+
+  Future<void> _runSkip(SkipAction a, {bool automatic = false}) async {
+    if (a.next) {
+      _goNext();
+      return;
+    }
+    if (a.finish) {
+      await _seekTo(
+        _player.state.duration - const Duration(milliseconds: 500),
+        exact: false,
+      );
+      return;
+    }
+    if (a.seekTo != null) {
+      await _seekTo(a.seekTo!, exact: true);
+      _showToast(
+        automatic
+            ? switch (a.segment.kind) {
+                SegmentKind.intro => 'Skipped intro',
+                SegmentKind.recap => 'Skipped recap',
+                SegmentKind.preview => 'Skipped preview',
+                _ => 'Skipped credits',
+              }
+            : a.label.startsWith('Skip to')
+            ? 'Credits skipped. Here\'s the scene.'
+            : 'Skipped',
+      );
+    }
+  }
+
+  void _goNext() {
+    final next = _nextEpisode;
+    if (next == null || _nextStarted || _closed) return;
+    _nextStarted = true;
+    _saveProgress();
+    showSourcePicker(context, next, replace: true, autoPlay: true).then((_) {
+      // Closed without picking: allow another try.
+      if (mounted) _nextStarted = false;
+    });
   }
 
   Future<void> _loadExternalSubtitles() async {
@@ -263,7 +416,34 @@ class _PlayerPageState extends ConsumerState<PlayerPage> {
         } catch (_) {}
       }),
     );
-    if (mounted) setState(() => _externalSubs = all);
+    if (!mounted) return;
+    setState(() => _externalSubs = all);
+    _applyExternalSubtitleDefault();
+  }
+
+  bool _externalApplied = false;
+
+  /// When the file has no subtitles in the default language, use an
+  /// addon's subtitle in that language.
+  void _applyExternalSubtitleDefault() {
+    final want = _prefs.subtitles;
+    if (want == null || _externalApplied || _closed) return;
+    final tracks = _player.state.tracks.subtitle;
+    if (tracks.isEmpty && !_durationKnown) return; // tracks not known yet
+    final embedded = tracks.any(
+      (t) => t.id != 'auto' && t.id != 'no' && want.matches(t.language),
+    );
+    if (embedded) {
+      _externalApplied = true;
+      return;
+    }
+    final ext = _externalSubs.where((s) => want.matches(s.language));
+    if (ext.isEmpty) return;
+    _externalApplied = true;
+    final s = ext.first;
+    _player.setSubtitleTrack(
+      SubtitleTrack.uri(s.url, title: s.provider, language: s.language),
+    );
   }
 
   void _saveProgress() {
@@ -298,6 +478,7 @@ class _PlayerPageState extends ConsumerState<PlayerPage> {
 
   void _showToast(String text) {
     _toastTimer?.cancel();
+    if (!mounted) return;
     setState(() => _toast = text);
     _toastTimer = Timer(const Duration(seconds: 3), () {
       if (mounted) setState(() => _toast = null);
@@ -314,13 +495,51 @@ class _PlayerPageState extends ConsumerState<PlayerPage> {
     });
   }
 
+  /// Seeks with mpv flags: keyframe seeks are near-instant over the
+  /// network; exact seeks decode up to the frame (with frame dropping).
+  Future<void> _seekTo(Duration t, {required bool exact}) async {
+    final d = _player.state.duration;
+    if (t < Duration.zero) t = Duration.zero;
+    if (d > Duration.zero && t > d) t = d;
+    final p = _player.platform;
+    if (p is NativePlayer) {
+      try {
+        await p.command([
+          'seek',
+          (t.inMilliseconds / 1000).toStringAsFixed(3),
+          exact ? 'absolute+exact' : 'absolute+keyframes',
+        ]);
+        return;
+      } catch (_) {}
+    }
+    await _player.seek(t);
+  }
+
   void _seekBy(int seconds) {
-    final target = _player.state.position + Duration(seconds: seconds);
-    _player.seek(target < Duration.zero ? Duration.zero : target);
+    _seekTo(_player.state.position + Duration(seconds: seconds), exact: true);
     setState(() => _seekFlash = seconds.sign);
     Future.delayed(const Duration(milliseconds: 500), () {
       if (mounted) setState(() => _seekFlash = null);
     });
+  }
+
+  void _chapterStep(int dir) {
+    if (_chapters.isEmpty) return;
+    final pos = _player.state.position;
+    final i = chapterIndexAt(_chapters, pos);
+    int target;
+    if (dir > 0) {
+      target = i + 1;
+      if (target >= _chapters.length) return;
+    } else {
+      // Back to the start of this chapter, or the previous one when
+      // already near its start.
+      final into = i >= 0 ? pos - _chapters[i].start : Duration.zero;
+      target = into > const Duration(seconds: 3) ? i : i - 1;
+      if (target < 0) target = 0;
+    }
+    _seekTo(_chapters[target].start, exact: true);
+    _showToast(_chapters[target].title);
   }
 
   Future<void> _toggleFullscreen() async {
@@ -342,6 +561,11 @@ class _PlayerPageState extends ConsumerState<PlayerPage> {
     });
   }
 
+  void _openSources() {
+    _saveProgress();
+    showSourcePicker(context, _request, replace: true);
+  }
+
   StreamRequest? get _nextEpisode => _request.isEpisode
       ? StreamRequest(
           item: _request.item,
@@ -355,6 +579,7 @@ class _PlayerPageState extends ConsumerState<PlayerPage> {
       return KeyEventResult.ignored;
     }
     _poke();
+    final shift = HardwareKeyboard.instance.isShiftPressed;
     switch (e.logicalKey) {
       case LogicalKeyboardKey.space:
       case LogicalKeyboardKey.keyK:
@@ -364,6 +589,12 @@ class _PlayerPageState extends ConsumerState<PlayerPage> {
       case LogicalKeyboardKey.enter:
         if (!_controlsVisible) _player.playOrPause();
         return KeyEventResult.ignored; // let focused buttons activate
+      case LogicalKeyboardKey.arrowRight when shift:
+      case LogicalKeyboardKey.pageDown:
+        _chapterStep(1);
+      case LogicalKeyboardKey.arrowLeft when shift:
+      case LogicalKeyboardKey.pageUp:
+        _chapterStep(-1);
       case LogicalKeyboardKey.arrowRight:
       case LogicalKeyboardKey.keyL:
       case LogicalKeyboardKey.mediaFastForward:
@@ -372,6 +603,11 @@ class _PlayerPageState extends ConsumerState<PlayerPage> {
       case LogicalKeyboardKey.keyJ:
       case LogicalKeyboardKey.mediaRewind:
         _seekBy(-10);
+      case LogicalKeyboardKey.keyS:
+        if (_skip?.actionable == true) _runSkip(_skip!);
+      case LogicalKeyboardKey.keyN:
+      case LogicalKeyboardKey.mediaTrackNext:
+        _goNext();
       case LogicalKeyboardKey.arrowUp:
         _player.setVolume((_player.state.volume + 10).clamp(0, 100));
         _showToast('Volume ${_player.state.volume.round()}%');
@@ -416,6 +652,7 @@ class _PlayerPageState extends ConsumerState<PlayerPage> {
     _saveTimer?.cancel();
     _toastTimer?.cancel();
     _failTimer?.cancel();
+    _previewTimer?.cancel();
     for (final s in _subs) {
       s.cancel();
     }
@@ -432,13 +669,24 @@ class _PlayerPageState extends ConsumerState<PlayerPage> {
     _shutdown();
     if (_fullscreen) defaultExitNativeFullscreen();
     SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
-    _player.dispose();
+    _preview?.dispose();
+    _engine.dispose();
+    // Have a fresh engine ready for the next title.
+    _warmup.warmSoon();
     _focus.dispose();
     super.dispose();
   }
 
   @override
   Widget build(BuildContext context) {
+    final chapter = _chapterIdx >= 0 && _chapterIdx < _chapters.length
+        ? _chapters[_chapterIdx]
+        : null;
+    final skip = _skip;
+    final showSkip =
+        skip != null &&
+        _error == null &&
+        _dismissedSkip != '${skip.segment.id}:${skip.label}';
     return PopScope(
       // Silence playback the moment the page starts closing, not after the
       // exit animation.
@@ -500,8 +748,7 @@ class _PlayerPageState extends ConsumerState<PlayerPage> {
                 if (_error != null)
                   _PlaybackFailed(
                     reason: _error!,
-                    onOtherSource: () =>
-                        showSourcePicker(context, _request, replace: true),
+                    onOtherSource: _openSources,
                     onRetry: () {
                       setState(() => _error = null);
                       _errors.clear();
@@ -509,7 +756,12 @@ class _PlayerPageState extends ConsumerState<PlayerPage> {
                         const Duration(seconds: 45),
                         _checkStarted,
                       );
-                      _open();
+                      _engine.open(
+                        widget.stream,
+                        _prefs,
+                        start: _player.state.position,
+                        play: true,
+                      );
                     },
                   ),
                 AnimatedOpacity(
@@ -523,22 +775,63 @@ class _PlayerPageState extends ConsumerState<PlayerPage> {
                       source: widget.stream.source,
                       fullscreen: _fullscreen,
                       externalSubs: _externalSubs,
+                      chapters: _chapters,
+                      chapter: chapter,
+                      chapterMarks: _prefs.chapterMarks,
+                      preview: _preview,
                       onBack: () => Navigator.of(context).maybePop(),
                       onSeekBy: _seekBy,
+                      onSeekTo: (t) => _seekTo(t, exact: !_prefs.fastSeek),
+                      onChapter: _chapterStep,
+                      onChapterPicked: (c) {
+                        _seekTo(c.start, exact: true);
+                        _showToast(c.title);
+                      },
                       onFit: _cycleFit,
+                      onSources: _openSources,
                       onFullscreen: _isDesktop ? _toggleFullscreen : null,
                       onInteract: _poke,
                       onNext: _nextEpisode == null
                           ? null
                           : () {
-                              _saveProgress();
-                              showSourcePicker(
-                                context,
-                                _nextEpisode!,
-                                replace: true,
-                              );
+                              _nextStarted = false;
+                              _goNext();
                             },
                     ),
+                  ),
+                ),
+                // Apple TV style: the skip pill floats bottom-right and
+                // stays visible when the controls hide.
+                AnimatedPositioned(
+                  duration: Motion.base,
+                  curve: Motion.emphasized,
+                  right: 24,
+                  bottom:
+                      MediaQuery.paddingOf(context).bottom +
+                      (_controlsVisible ? 116 : 36),
+                  child: AnimatedSwitcher(
+                    duration: Motion.base,
+                    transitionBuilder: (c, a) => FadeTransition(
+                      opacity: a,
+                      child: SlideTransition(
+                        position: Tween(
+                          begin: const Offset(0.15, 0),
+                          end: Offset.zero,
+                        ).animate(a),
+                        child: c,
+                      ),
+                    ),
+                    child: showSkip
+                        ? SkipPill(
+                            key: ValueKey('${skip.segment.id}:${skip.label}'),
+                            action: skip,
+                            onPressed: () => _runSkip(skip),
+                            onDismiss: () => setState(
+                              () => _dismissedSkip =
+                                  '${skip.segment.id}:${skip.label}',
+                            ),
+                          )
+                        : const SizedBox.shrink(),
                   ),
                 ),
                 if (_toast != null)
@@ -635,9 +928,17 @@ class _Overlay extends StatelessWidget {
     required this.source,
     required this.fullscreen,
     required this.externalSubs,
+    required this.chapters,
+    required this.chapter,
+    required this.chapterMarks,
+    required this.preview,
     required this.onBack,
     required this.onSeekBy,
+    required this.onSeekTo,
+    required this.onChapter,
+    required this.onChapterPicked,
     required this.onFit,
+    required this.onSources,
     required this.onInteract,
     this.onFullscreen,
     this.onNext,
@@ -648,9 +949,17 @@ class _Overlay extends StatelessWidget {
   final StreamSource source;
   final bool fullscreen;
   final List<ExternalSubtitle> externalSubs;
+  final List<Chapter> chapters;
+  final Chapter? chapter;
+  final bool chapterMarks;
+  final SeekPreview? preview;
   final VoidCallback onBack;
   final ValueChanged<int> onSeekBy;
+  final ValueChanged<Duration> onSeekTo;
+  final ValueChanged<int> onChapter;
+  final ValueChanged<Chapter> onChapterPicked;
   final VoidCallback onFit;
+  final VoidCallback onSources;
   final VoidCallback onInteract;
   final VoidCallback? onFullscreen;
   final VoidCallback? onNext;
@@ -704,6 +1013,7 @@ class _Overlay extends StatelessWidget {
                     Text(
                       [
                         ?request.episodeTitle,
+                        ?chapter?.title,
                         '${source.quality.label} · ${source.provider}',
                       ].join('  ·  '),
                       maxLines: 1,
@@ -724,6 +1034,15 @@ class _Overlay extends StatelessWidget {
           child: Row(
             mainAxisSize: MainAxisSize.min,
             children: [
+              if (chapters.length > 1) ...[
+                _RoundButton(
+                  icon: Icons.skip_previous_rounded,
+                  size: 24,
+                  tooltip: 'Previous chapter (Shift+←)',
+                  onPressed: () => onChapter(-1),
+                ),
+                const SizedBox(width: 22),
+              ],
               _RoundButton(
                 icon: Icons.replay_10_rounded,
                 size: 30,
@@ -748,6 +1067,15 @@ class _Overlay extends StatelessWidget {
                 size: 30,
                 onPressed: () => onSeekBy(10),
               ),
+              if (chapters.length > 1) ...[
+                const SizedBox(width: 22),
+                _RoundButton(
+                  icon: Icons.skip_next_rounded,
+                  size: 24,
+                  tooltip: 'Next chapter (Shift+→)',
+                  onPressed: () => onChapter(1),
+                ),
+              ],
             ],
           ),
         ),
@@ -759,16 +1087,34 @@ class _Overlay extends StatelessWidget {
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              _SeekBar(player: player, onInteract: onInteract),
+              _SeekBar(
+                player: player,
+                chapters: chapterMarks ? chapters : const [],
+                allChapters: chapters,
+                preview: preview,
+                onSeek: onSeekTo,
+                onInteract: onInteract,
+              ),
               Row(
                 children: [
                   _VolumeButton(player: player),
                   const Spacer(),
                   if (onNext != null)
                     _ToolButton(
-                      icon: Icons.skip_next_rounded,
-                      label: 'Next episode',
+                      icon: Icons.queue_play_next_rounded,
+                      label: 'Next episode (N)',
                       onPressed: onNext!,
+                    ),
+                  _ToolButton(
+                    icon: Icons.video_library_rounded,
+                    label: 'Sources',
+                    onPressed: onSources,
+                  ),
+                  if (chapters.isNotEmpty)
+                    _ToolButton(
+                      icon: Icons.view_list_rounded,
+                      label: 'Chapters',
+                      onPressed: () => _pickChapter(context),
                     ),
                   _ToolButton(
                     icon: Icons.subtitles_rounded,
@@ -848,6 +1194,20 @@ class _Overlay extends StatelessWidget {
           ),
       ],
       onSelect: player.setSubtitleTrack,
+    );
+  }
+
+  void _pickChapter(BuildContext context) {
+    _showOptions<Chapter?>(
+      context,
+      title: 'Chapters',
+      selected: chapter,
+      options: [
+        for (final c in chapters) (c, c.title, formatDuration(c.start)),
+      ],
+      onSelect: (c) {
+        if (c != null) onChapterPicked(c);
+      },
     );
   }
 
@@ -940,12 +1300,14 @@ class _RoundButton extends StatefulWidget {
     required this.onPressed,
     this.size = 30,
     this.primary = false,
+    this.tooltip,
   });
 
   final IconData icon;
   final VoidCallback onPressed;
   final double size;
   final bool primary;
+  final String? tooltip;
 
   @override
   State<_RoundButton> createState() => _RoundButtonState();
@@ -956,7 +1318,7 @@ class _RoundButtonState extends State<_RoundButton> {
 
   @override
   Widget build(BuildContext context) {
-    return AnimatedScale(
+    final button = AnimatedScale(
       scale: _hot ? 1.12 : 1,
       duration: const Duration(milliseconds: 160),
       child: Material(
@@ -996,6 +1358,9 @@ class _RoundButtonState extends State<_RoundButton> {
         ),
       ),
     );
+    return widget.tooltip == null
+        ? button
+        : Tooltip(message: widget.tooltip!, child: button);
   }
 }
 
@@ -1054,10 +1419,26 @@ class _VolumeButton extends StatelessWidget {
   );
 }
 
-/// Seek bar with buffered range, hover-to-grow and drag preview.
+/// Seek bar with buffered range, chapter marks, hover-to-grow and a
+/// thumbnail preview of the hovered or dragged time.
 class _SeekBar extends StatefulWidget {
-  const _SeekBar({required this.player, required this.onInteract});
+  const _SeekBar({
+    required this.player,
+    required this.chapters,
+    required this.allChapters,
+    required this.preview,
+    required this.onSeek,
+    required this.onInteract,
+  });
   final Player player;
+
+  /// Chapters to draw as gaps in the track (empty when turned off).
+  final List<Chapter> chapters;
+
+  /// Chapters for the hover label.
+  final List<Chapter> allChapters;
+  final SeekPreview? preview;
+  final ValueChanged<Duration> onSeek;
   final VoidCallback onInteract;
 
   @override
@@ -1065,8 +1446,13 @@ class _SeekBar extends StatefulWidget {
 }
 
 class _SeekBarState extends State<_SeekBar> {
+  static const _inset = 24.0;
   double? _drag;
+  double? _hoverX;
   bool _hot = false;
+
+  double _fractionAt(double x, double width) =>
+      ((x - _inset) / (width - _inset * 2)).clamp(0.0, 1.0);
 
   @override
   Widget build(BuildContext context) {
@@ -1093,55 +1479,118 @@ class _SeekBarState extends State<_SeekBar> {
               ),
             ),
             Expanded(
-              child: MouseRegion(
-                onEnter: (_) => setState(() => _hot = true),
-                onExit: (_) => setState(() => _hot = false),
-                child: Stack(
-                  alignment: Alignment.center,
-                  children: [
-                    // Buffered range.
-                    Padding(
-                      padding: const EdgeInsets.symmetric(horizontal: 24),
-                      child: Align(
-                        alignment: Alignment.centerLeft,
-                        child: FractionallySizedBox(
-                          widthFactor: buffered.clamp(0.0, 1.0),
-                          child: Container(
-                            height: _hot ? 6 : 4,
-                            decoration: BoxDecoration(
-                              color: Colors.white24,
-                              borderRadius: BorderRadius.circular(4),
+              child: LayoutBuilder(
+                builder: (context, box) {
+                  final w = box.maxWidth;
+                  final track = w - _inset * 2;
+                  // What the preview shows: the drag, else the hover.
+                  final previewMs =
+                      _drag ??
+                      (_hoverX == null
+                          ? null
+                          : _fractionAt(_hoverX!, w) * total);
+                  return MouseRegion(
+                    onEnter: (_) => setState(() => _hot = true),
+                    onHover: (e) {
+                      setState(() => _hoverX = e.localPosition.dx);
+                      if (dur > Duration.zero) {
+                        widget.preview?.show(
+                          Duration(
+                            milliseconds:
+                                (_fractionAt(e.localPosition.dx, w) * total)
+                                    .round(),
+                          ),
+                        );
+                      }
+                    },
+                    onExit: (_) => setState(() {
+                      _hot = false;
+                      _hoverX = null;
+                    }),
+                    child: Stack(
+                      alignment: Alignment.center,
+                      clipBehavior: Clip.none,
+                      children: [
+                        // Buffered range.
+                        Padding(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: _inset,
+                          ),
+                          child: Align(
+                            alignment: Alignment.centerLeft,
+                            child: FractionallySizedBox(
+                              widthFactor: buffered.clamp(0.0, 1.0),
+                              child: Container(
+                                height: _hot ? 6 : 4,
+                                decoration: BoxDecoration(
+                                  color: Colors.white24,
+                                  borderRadius: BorderRadius.circular(4),
+                                ),
+                              ),
                             ),
                           ),
                         ),
-                      ),
-                    ),
-                    SliderTheme(
-                      data: SliderTheme.of(context).copyWith(
-                        trackHeight: _hot ? 6 : 4,
-                        activeTrackColor: AppColors.violet,
-                        inactiveTrackColor: Colors.white12,
-                        thumbColor: Colors.white,
-                        overlayColor: Colors.white.withValues(alpha: 0.15),
-                        thumbShape: RoundSliderThumbShape(
-                          enabledThumbRadius: _hot || _drag != null ? 8 : 5,
+                        SliderTheme(
+                          data: SliderTheme.of(context).copyWith(
+                            trackHeight: _hot ? 6 : 4,
+                            activeTrackColor: AppColors.violet,
+                            inactiveTrackColor: Colors.white12,
+                            thumbColor: Colors.white,
+                            overlayColor: Colors.white.withValues(alpha: 0.15),
+                            thumbShape: RoundSliderThumbShape(
+                              enabledThumbRadius: _hot || _drag != null ? 8 : 5,
+                            ),
+                          ),
+                          child: Slider(
+                            max: total,
+                            value: pos.clamp(0, total),
+                            onChanged: (v) {
+                              widget.onInteract();
+                              setState(() => _drag = v);
+                              widget.preview?.show(
+                                Duration(milliseconds: v.round()),
+                              );
+                            },
+                            onChangeEnd: (v) {
+                              widget.onSeek(Duration(milliseconds: v.round()));
+                              setState(() => _drag = null);
+                            },
+                          ),
                         ),
-                      ),
-                      child: Slider(
-                        max: total,
-                        value: pos.clamp(0, total),
-                        onChanged: (v) {
-                          widget.onInteract();
-                          setState(() => _drag = v);
-                        },
-                        onChangeEnd: (v) {
-                          p.seek(Duration(milliseconds: v.round()));
-                          setState(() => _drag = null);
-                        },
-                      ),
+                        // Chapter marks: thin gaps cut into the track.
+                        if (dur > Duration.zero)
+                          for (final c in widget.chapters)
+                            if (c.start > Duration.zero)
+                              Positioned(
+                                left:
+                                    _inset +
+                                    track * (c.start.inMilliseconds / total) -
+                                    1.5,
+                                child: IgnorePointer(
+                                  child: Container(
+                                    width: 3,
+                                    height: _hot ? 8 : 6,
+                                    decoration: BoxDecoration(
+                                      color: Colors.black.withValues(
+                                        alpha: 0.85,
+                                      ),
+                                      borderRadius: BorderRadius.circular(1),
+                                    ),
+                                  ),
+                                ),
+                              ),
+                        if (previewMs != null && dur > Duration.zero)
+                          _PreviewBubble(
+                            x: _inset + track * (previewMs / total),
+                            width: w,
+                            time: Duration(milliseconds: previewMs.round()),
+                            chapters: widget.allChapters,
+                            preview: widget.preview,
+                          ),
+                      ],
                     ),
-                  ],
-                ),
+                  );
+                },
               ),
             ),
             SizedBox(
@@ -1160,6 +1609,101 @@ class _SeekBarState extends State<_SeekBar> {
           ],
         );
       },
+    );
+  }
+}
+
+/// Floating card above the seek bar: thumbnail, chapter name and time.
+class _PreviewBubble extends StatelessWidget {
+  const _PreviewBubble({
+    required this.x,
+    required this.width,
+    required this.time,
+    required this.chapters,
+    required this.preview,
+  });
+  final double x;
+  final double width;
+  final Duration time;
+  final List<Chapter> chapters;
+  final SeekPreview? preview;
+
+  @override
+  Widget build(BuildContext context) {
+    final phone = MediaQuery.sizeOf(context).width < 700;
+    final cardW = phone ? 168.0 : 232.0;
+    final ci = chapterIndexAt(chapters, time);
+    final chapter = ci >= 0 ? chapters[ci].title : null;
+    final left = (x - cardW / 2).clamp(0.0, (width - cardW).clamp(0.0, 1e9));
+    final p = preview;
+    return Positioned(
+      left: left,
+      bottom: 30,
+      width: cardW,
+      child: IgnorePointer(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            if (p != null && p.video != null)
+              ValueListenableBuilder<bool>(
+                valueListenable: p.ready,
+                builder: (_, ready, _) => AnimatedOpacity(
+                  opacity: ready ? 1 : 0,
+                  duration: Motion.fast,
+                  child: Container(
+                    width: cardW,
+                    height: cardW * 9 / 16,
+                    decoration: BoxDecoration(
+                      color: Colors.black,
+                      borderRadius: BorderRadius.circular(Radii.md),
+                      border: Border.all(
+                        color: Colors.white.withValues(alpha: 0.5),
+                        width: 1.2,
+                      ),
+                      boxShadow: [
+                        BoxShadow(
+                          color: AppColors.violet.withValues(alpha: 0.35),
+                          blurRadius: 24,
+                        ),
+                        BoxShadow(
+                          color: Colors.black.withValues(alpha: 0.6),
+                          blurRadius: 18,
+                          offset: const Offset(0, 8),
+                        ),
+                      ],
+                    ),
+                    clipBehavior: Clip.antiAlias,
+                    child: ready
+                        ? Video(
+                            controller: p.video!,
+                            controls: NoVideoControls,
+                            fill: Colors.black,
+                            fit: BoxFit.cover,
+                            subtitleViewConfiguration:
+                                const SubtitleViewConfiguration(visible: false),
+                          )
+                        : const SizedBox.shrink(),
+                  ),
+                ),
+              ),
+            const SizedBox(height: 8),
+            Glass(
+              radius: 99,
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 5),
+              child: Text(
+                [?chapter, formatDuration(time)].join('  ·  '),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(
+                  fontSize: 12.5,
+                  fontWeight: FontWeight.w700,
+                  fontFeatures: [FontFeature.tabularFigures()],
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
     );
   }
 }

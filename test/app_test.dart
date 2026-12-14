@@ -236,7 +236,8 @@ Future<void> visitEverything(WidgetTester tester) async {
     'Metadata',
     'Plugins',
     'Sync and presence',
-    'Playback and look',
+    'Player',
+    'Trailers and look',
     'Updates',
     'Diagnostics',
   ]) {

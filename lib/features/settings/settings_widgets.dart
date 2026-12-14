@@ -229,6 +229,88 @@ class SettingsSwitch extends StatelessWidget {
   );
 }
 
+/// A row that picks one of a few options from a menu.
+class SettingsChoice<T> extends StatelessWidget {
+  const SettingsChoice({
+    super.key,
+    required this.title,
+    required this.value,
+    required this.options,
+    required this.labelOf,
+    required this.onChanged,
+    this.subtitle,
+  });
+  final String title;
+  final String? subtitle;
+  final T value;
+  final List<T> options;
+  final String Function(T) labelOf;
+  final ValueChanged<T> onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    final key = GlobalKey<PopupMenuButtonState<T>>();
+    return SettingsTile(
+      title: title,
+      subtitle: subtitle,
+      subtitleLines: 3,
+      onTap: () => key.currentState?.showButtonMenu(),
+      trailing: PopupMenuButton<T>(
+        key: key,
+        tooltip: title,
+        initialValue: value,
+        onSelected: onChanged,
+        position: PopupMenuPosition.under,
+        itemBuilder: (_) => [
+          for (final o in options)
+            PopupMenuItem<T>(
+              value: o,
+              height: 38,
+              child: Row(
+                children: [
+                  SizedBox(
+                    width: 22,
+                    child: o == value
+                        ? const Icon(
+                            Icons.check_rounded,
+                            size: 18,
+                            color: AppColors.violet,
+                          )
+                        : null,
+                  ),
+                  const SizedBox(width: 6),
+                  Text(labelOf(o)),
+                ],
+              ),
+            ),
+        ],
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 6),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 170),
+                child: Text(
+                  labelOf(value),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: AppText.subhead.copyWith(color: AppColors.violet),
+                ),
+              ),
+              const Icon(
+                Icons.unfold_more_rounded,
+                size: 18,
+                color: AppColors.textDim,
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
 /// Secondary-text paragraph inside a group.
 class SettingsNote extends StatelessWidget {
   const SettingsNote(this.text, {super.key, this.color});
