@@ -1,6 +1,8 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'profiles.dart';
+
 /// Overridden in main() with the loaded instance.
 final sharedPrefsProvider = Provider<SharedPreferences>(
   (ref) => throw UnimplementedError('sharedPrefsProvider not overridden'),
@@ -79,11 +81,12 @@ class SettingsNotifier extends Notifier<AppSettings> {
   @override
   AppSettings build() {
     final p = ref.watch(sharedPrefsProvider);
+    final profile = ref.watch(currentProfileIdProvider);
     return AppSettings(
       tmdbKey: p.getString('tmdbKey') ?? _envTmdb,
       torboxKey: p.getString('torboxKey') ?? _envTorbox,
       autoplayTrailers: p.getBool('autoplayTrailers') ?? true,
-      trailerSound: p.getBool('trailerSound') ?? false,
+      trailerSound: p.getBool(profileScoped('trailerSound', profile)) ?? false,
       reduceMotion: p.getBool('reduceMotion') ?? false,
       discordEnabled: p.getBool('discordEnabled') ?? true,
       discordClientId: p.getString('discordClientId') ?? _envDiscord,
@@ -108,7 +111,10 @@ class SettingsNotifier extends Notifier<AppSettings> {
   }
 
   void setTrailerSound(bool v) {
-    _p.setBool('trailerSound', v);
+    _p.setBool(
+      profileScoped('trailerSound', ref.read(currentProfileIdProvider)),
+      v,
+    );
     state = state.copyWith(trailerSound: v);
   }
 

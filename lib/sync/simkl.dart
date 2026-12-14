@@ -5,6 +5,7 @@ import 'package:dio/dio.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../core/profiles.dart';
 import '../core/settings.dart';
 import '../features/history/history_store.dart';
 import '../features/library/library_store.dart';
@@ -295,7 +296,11 @@ class SimklNotifier extends Notifier<SimklSession?> {
   @override
   SimklSession? build() {
     return SimklSession.fromJson(
-      ref.watch(sharedPrefsProvider).getString(_prefKey),
+      ref
+          .watch(sharedPrefsProvider)
+          .getString(
+            profileScoped(_prefKey, ref.watch(currentProfileIdProvider)),
+          ),
     );
   }
 
@@ -303,9 +308,8 @@ class SimklNotifier extends Notifier<SimklSession?> {
 
   void _save(SimklSession? s) {
     final p = ref.read(sharedPrefsProvider);
-    s == null
-        ? p.remove(_prefKey)
-        : p.setString(_prefKey, jsonEncode(s.toJson()));
+    final key = profileScoped(_prefKey, ref.read(currentProfileIdProvider));
+    s == null ? p.remove(key) : p.setString(key, jsonEncode(s.toJson()));
     state = s;
   }
 
