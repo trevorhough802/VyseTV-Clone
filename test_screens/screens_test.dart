@@ -121,7 +121,20 @@ void main() {
       await tester.tap(find.text('Stremio addons').first);
       await shot(tester, '$label-settings-addons');
       if (label == 'phone') {
-        await tester.tap(find.text('Settings').last);
+        Navigator.of(tester.element(find.text('Addon manifest URL').first))
+            .pop();
+        await app.settle(tester);
+        await tester.scrollUntilVisible(
+          find.text('Player'),
+          200,
+          scrollable: find.byType(Scrollable).first,
+        );
+      }
+      await tester.tap(find.text('Player').first);
+      await shot(tester, '$label-settings-player');
+      if (label == 'phone') {
+        Navigator.of(tester.element(find.text('Start and buffering').first))
+            .pop();
         await app.settle(tester);
       }
       appRouter.push('/title/series/tt7');

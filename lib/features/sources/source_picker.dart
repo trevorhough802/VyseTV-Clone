@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter_animate/flutter_animate.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -9,6 +11,8 @@ import '../../sources/source_aggregator.dart';
 import '../../sources/torbox.dart';
 import '../../widgets/controls.dart';
 import '../../widgets/effects.dart';
+import '../history/history_store.dart';
+import '../player/player_engine.dart';
 
 /// Opens the source picker: a side panel on wide screens, a tall sheet on
 /// phones. Picking a source resolves it and opens the player; with
@@ -17,6 +21,7 @@ Future<void> showSourcePicker(
   BuildContext context,
   StreamRequest request, {
   bool replace = false,
+  bool autoPlay = false,
 }) {
   final wide = context.isWide;
   return showGeneralDialog(
@@ -44,7 +49,11 @@ Future<void> showSourcePicker(
             : MediaQuery.sizeOf(context).height * 0.88,
         child: Padding(
           padding: wide ? const EdgeInsets.all(12) : EdgeInsets.zero,
-          child: _SourcePanel(request: request, replace: replace),
+          child: _SourcePanel(
+            request: request,
+            replace: replace,
+            autoPlay: autoPlay,
+          ),
         ),
       ),
     ),
@@ -89,9 +98,17 @@ enum SourceSort {
 }
 
 class _SourcePanel extends ConsumerStatefulWidget {
-  const _SourcePanel({required this.request, this.replace = false});
+  const _SourcePanel({
+    required this.request,
+    this.replace = false,
+    this.autoPlay = false,
+  });
   final StreamRequest request;
   final bool replace;
+
+  /// Up next: play the best instant source by itself unless the user
+  /// touches the panel first.
+  final bool autoPlay;
 
   @override
   ConsumerState<_SourcePanel> createState() => _SourcePanelState();
@@ -103,7 +120,85 @@ class _SourcePanelState extends ConsumerState<_SourcePanel> {
   SourceSort _sort = SourceSort.best;
   String? _resolving;
 
+  // Background preload of the most likely pick.
+  late final PlayerWarmup _warmup = ref.read(playerWarmupProvider);
+  Timer? _preloadTimer;
+  String? _preloaded;
+  int _preloads = 0;
+  late bool _autoPlay = widget.autoPlay;
+  Timer? _autoTimer;
+
+  @override
+  void initState() {
+    super.initState();
+    // Start mpv and its video surface now, while the list loads.
+    _warmup.warmSoon(Duration.zero);
+    if (_autoPlay) {
+      // Give slower providers a moment, then take the best so far.
+      _autoTimer = Timer(const Duration(seconds: 12), _autoPick);
+    }
+  }
+
+  @override
+  void dispose() {
+    _preloadTimer?.cancel();
+    _autoTimer?.cancel();
+    _warmup.dropPreparedSoon();
+    super.dispose();
+  }
+
+  static bool _instant(StreamSource s) => s.url != null || s.cached == true;
+
+  StreamSource? _best(SourcesState state) =>
+      state.sources.where(_instant).firstOrNull;
+
+  void _onSources(SourcesState state) {
+    _preloadTimer?.cancel();
+    _preloadTimer = Timer(
+      Duration(milliseconds: state.loading ? 1200 : 200),
+      () => _preload(state),
+    );
+    if (_autoPlay && !state.loading) _autoPick();
+  }
+
+  Future<void> _preload(SourcesState state) async {
+    final best = _best(state);
+    if (best == null || !mounted || _resolving != null) return;
+    if (_preloaded == best.dedupeKey || _preloads >= 2) return;
+    _preloaded = best.dedupeKey;
+    _preloads++;
+    try {
+      final resolver = ref.read(streamResolverProvider);
+      final history = ref.read(historyStoreProvider);
+      final playable = await resolver.resolve(best, widget.request);
+      final saved = await history.get(widget.request);
+      if (!mounted || _resolving != null) return;
+      await _warmup.prepare(
+        playable,
+        start: saved != null && saved.resumable ? saved.position : null,
+      );
+    } catch (_) {
+      // The tap path reports errors; a failed preload is silent.
+    }
+  }
+
+  void _autoPick() {
+    if (!_autoPlay || !mounted || _resolving != null) return;
+    final best = _best(ref.read(sourcesProvider(widget.request)));
+    if (best == null) return;
+    _autoPlay = false;
+    _autoTimer?.cancel();
+    _play(best);
+  }
+
+  void _cancelAuto() {
+    if (!_autoPlay) return;
+    _autoTimer?.cancel();
+    setState(() => _autoPlay = false);
+  }
+
   Future<void> _play(StreamSource s) async {
+    _preloadTimer?.cancel();
     setState(() => _resolving = s.dedupeKey);
     try {
       final playable = await ref
@@ -130,6 +225,7 @@ class _SourcePanelState extends ConsumerState<_SourcePanel> {
 
   @override
   Widget build(BuildContext context) {
+    ref.listen(sourcesProvider(widget.request), (_, next) => _onSources(next));
     final state = ref.watch(sourcesProvider(widget.request));
     final visible = _sort.apply(
       state.sources.where((s) {
@@ -142,131 +238,136 @@ class _SourcePanelState extends ConsumerState<_SourcePanel> {
         ? BorderRadius.circular(24)
         : const BorderRadius.vertical(top: Radius.circular(28));
 
-    return ClipRRect(
-      borderRadius: radius,
-      child: Glass(
-        radius: 0,
-        opacity: 0.1,
-        blur: 30,
-        child: ColoredBox(
-          color: AppColors.background.withValues(alpha: 0.75),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Padding(
-                padding: const EdgeInsets.fromLTRB(20, 18, 8, 4),
-                child: Row(
-                  children: [
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          const Text('Sources', style: AppText.title2),
-                          Text(
-                            widget.request.label,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: const TextStyle(color: AppColors.textDim),
+    return Listener(
+      // Any touch on the panel means the user is choosing themselves.
+      onPointerDown: (_) => _cancelAuto(),
+      child: ClipRRect(
+        borderRadius: radius,
+        child: Glass(
+          radius: 0,
+          opacity: 0.1,
+          blur: 30,
+          child: ColoredBox(
+            color: AppColors.background.withValues(alpha: 0.75),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(20, 18, 8, 4),
+                  child: Row(
+                    children: [
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            const Text('Sources', style: AppText.title2),
+                            Text(
+                              widget.request.label,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(color: AppColors.textDim),
+                            ),
+                            if (state.providers.isNotEmpty)
+                              AnimatedSwitcher(
+                                duration: Motion.base,
+                                child: Text(
+                                  key: ValueKey(state.loading),
+                                  state.loading
+                                      ? '${state.sources.length} found · '
+                                            '${state.providers.values.where((p) => p.state != ProviderState.loading).length}'
+                                            ' of ${state.providers.length} sources answered'
+                                      : '${state.sources.length} streams from '
+                                            '${state.providers.length} sources',
+                                  style: AppText.footnote,
+                                ),
+                              ),
+                          ],
+                        ),
+                      ),
+                      if (state.sources.isNotEmpty)
+                        SortMenu<SourceSort>(
+                          value: _sort,
+                          options: SourceSort.values,
+                          labelOf: (s) => s.label,
+                          iconOf: (s) => s.icon,
+                          onChanged: (s) => setState(() => _sort = s),
+                        ),
+                      IconButton(
+                        onPressed: () => Navigator.of(context).pop(),
+                        icon: const Icon(Icons.close_rounded),
+                      ),
+                    ],
+                  ),
+                ),
+                if (state.providers.isNotEmpty)
+                  SizedBox(
+                    height: 40,
+                    child: ListView(
+                      scrollDirection: Axis.horizontal,
+                      padding: const EdgeInsets.symmetric(horizontal: 16),
+                      children: [
+                        for (final e in state.providers.entries)
+                          Padding(
+                            padding: const EdgeInsets.only(right: 8),
+                            child: _ProviderChip(name: e.key, status: e.value),
                           ),
-                          if (state.providers.isNotEmpty)
-                            AnimatedSwitcher(
-                              duration: Motion.base,
-                              child: Text(
-                                key: ValueKey(state.loading),
-                                state.loading
-                                    ? '${state.sources.length} found · '
-                                          '${state.providers.values.where((p) => p.state != ProviderState.loading).length}'
-                                          ' of ${state.providers.length} sources answered'
-                                    : '${state.sources.length} streams from '
-                                          '${state.providers.length} sources',
-                                style: AppText.footnote,
+                      ],
+                    ),
+                  ),
+                if (state.sources.isNotEmpty)
+                  SizedBox(
+                    height: 48,
+                    child: ListView(
+                      scrollDirection: Axis.horizontal,
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 16,
+                        vertical: 6,
+                      ),
+                      children: [
+                        Center(
+                          child: Pill(
+                            label: 'Instant',
+                            icon: Icons.bolt_rounded,
+                            selected: _instantOnly,
+                            onTap: () =>
+                                setState(() => _instantOnly = !_instantOnly),
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        for (final q in [
+                          null,
+                          StreamQuality.uhd,
+                          StreamQuality.fhd,
+                          StreamQuality.hd,
+                          StreamQuality.sd,
+                        ])
+                          Padding(
+                            padding: const EdgeInsets.only(right: 8),
+                            child: Center(
+                              child: Pill(
+                                label: q?.label ?? 'All',
+                                selected: _quality == q,
+                                onTap: () => setState(() => _quality = q),
                               ),
                             ),
-                        ],
-                      ),
-                    ),
-                    if (state.sources.isNotEmpty)
-                      SortMenu<SourceSort>(
-                        value: _sort,
-                        options: SourceSort.values,
-                        labelOf: (s) => s.label,
-                        iconOf: (s) => s.icon,
-                        onChanged: (s) => setState(() => _sort = s),
-                      ),
-                    IconButton(
-                      onPressed: () => Navigator.of(context).pop(),
-                      icon: const Icon(Icons.close_rounded),
-                    ),
-                  ],
-                ),
-              ),
-              if (state.providers.isNotEmpty)
-                SizedBox(
-                  height: 40,
-                  child: ListView(
-                    scrollDirection: Axis.horizontal,
-                    padding: const EdgeInsets.symmetric(horizontal: 16),
-                    children: [
-                      for (final e in state.providers.entries)
-                        Padding(
-                          padding: const EdgeInsets.only(right: 8),
-                          child: _ProviderChip(name: e.key, status: e.value),
-                        ),
-                    ],
-                  ),
-                ),
-              if (state.sources.isNotEmpty)
-                SizedBox(
-                  height: 48,
-                  child: ListView(
-                    scrollDirection: Axis.horizontal,
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 16,
-                      vertical: 6,
-                    ),
-                    children: [
-                      Center(
-                        child: Pill(
-                          label: 'Instant',
-                          icon: Icons.bolt_rounded,
-                          selected: _instantOnly,
-                          onTap: () =>
-                              setState(() => _instantOnly = !_instantOnly),
-                        ),
-                      ),
-                      const SizedBox(width: 8),
-                      for (final q in [
-                        null,
-                        StreamQuality.uhd,
-                        StreamQuality.fhd,
-                        StreamQuality.hd,
-                        StreamQuality.sd,
-                      ])
-                        Padding(
-                          padding: const EdgeInsets.only(right: 8),
-                          child: Center(
-                            child: Pill(
-                              label: q?.label ?? 'All',
-                              selected: _quality == q,
-                              onTap: () => setState(() => _quality = q),
-                            ),
                           ),
-                        ),
-                    ],
+                      ],
+                    ),
                   ),
-                ),
-              if (state.loading)
-                const LinearProgressIndicator(minHeight: 2)
-              else
-                const SizedBox(height: 2),
-              if (!state.noProviders &&
-                  !state.missingImdb &&
-                  !state.providers.values.any(
-                    (p) => p.kind == SourceKind.plugin,
-                  ))
-                _HttpCallout(onOpenSettings: _openSettings),
-              Expanded(child: _body(state, visible)),
-            ],
+                if (_autoPlay) _AutoPlayBanner(onCancel: _cancelAuto),
+                if (state.loading)
+                  const LinearProgressIndicator(minHeight: 2)
+                else
+                  const SizedBox(height: 2),
+                if (!state.noProviders &&
+                    !state.missingImdb &&
+                    !state.providers.values.any(
+                      (p) => p.kind == SourceKind.plugin,
+                    ))
+                  _HttpCallout(onOpenSettings: _openSettings),
+                Expanded(child: _body(state, visible)),
+              ],
+            ),
           ),
         ),
       ),
@@ -613,4 +714,37 @@ class _HttpCallout extends StatelessWidget {
       ),
     ),
   );
+}
+
+class _AutoPlayBanner extends StatelessWidget {
+  const _AutoPlayBanner({required this.onCancel});
+  final VoidCallback onCancel;
+
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
+    child: Container(
+      padding: const EdgeInsets.fromLTRB(14, 6, 6, 6),
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(Radii.md),
+        color: AppColors.violet.withValues(alpha: 0.14),
+        border: Border.all(color: AppColors.violet.withValues(alpha: 0.4)),
+      ),
+      child: Row(
+        children: [
+          const Icon(Icons.bolt_rounded, size: 18, color: AppColors.violet),
+          const SizedBox(width: 8),
+          const Expanded(
+            child: Text(
+              'Up next: playing the best instant source',
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(fontWeight: FontWeight.w600),
+            ),
+          ),
+          TextButton(onPressed: onCancel, child: const Text('Choose myself')),
+        ],
+      ),
+    ),
+  ).animate().fadeIn(duration: 250.ms).slideY(begin: -0.2);
 }
