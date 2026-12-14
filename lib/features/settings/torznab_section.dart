@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../core/settings.dart';
 import '../../core/theme.dart';
+import 'settings_widgets.dart';
 import '../../sources/torznab.dart';
 
 /// Torznab indexers (Prowlarr or Jackett) searched directly for torrents,
@@ -80,15 +81,10 @@ class _TorznabSectionState extends ConsumerState<TorznabSection> {
         ],
         const SizedBox(height: Space.x4),
         for (final ix in list)
-          ListTile(
-            contentPadding: EdgeInsets.zero,
+          SettingsTile(
             leading: const Icon(Icons.travel_explore_rounded),
-            title: Text(ix.name),
-            subtitle: Text(
-              ix.url,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-            ),
+            title: ix.name,
+            subtitle: ix.url,
             trailing: Row(
               mainAxisSize: MainAxisSize.min,
               children: [
@@ -96,10 +92,14 @@ class _TorznabSectionState extends ConsumerState<TorznabSection> {
                   value: ix.enabled,
                   onChanged: (v) => n.setEnabled(ix, v),
                 ),
-                IconButton(
-                  tooltip: 'Remove',
-                  icon: const Icon(Icons.delete_outline_rounded),
-                  onPressed: () => n.remove(ix),
+                RowMenu(
+                  actions: [
+                    (
+                      'Remove',
+                      Icons.delete_outline_rounded,
+                      () => n.remove(ix),
+                    ),
+                  ],
                 ),
               ],
             ),

@@ -97,8 +97,13 @@ class _DetailsPageState extends ConsumerState<DetailsPage> {
                 shaderCallback: (r) => const LinearGradient(
                   begin: Alignment.topCenter,
                   end: Alignment.bottomCenter,
-                  colors: [Colors.white, Colors.white, Colors.transparent],
-                  stops: [0, 0.55, 1],
+                  colors: [
+                    Colors.white,
+                    Colors.white,
+                    Colors.transparent,
+                    Colors.transparent,
+                  ],
+                  stops: [0, 0.55, 0.98, 1],
                 ).createShader(r),
                 child: Stack(
                   fit: StackFit.expand,
@@ -118,7 +123,7 @@ class _DetailsPageState extends ConsumerState<DetailsPage> {
                         gradient: LinearGradient(
                           begin: Alignment.centerLeft,
                           end: Alignment.centerRight,
-                          colors: [Color(0xD90A0A0D), Color(0x000A0A0D)],
+                          colors: [Color(0xD905060A), Color(0x0005060A)],
                           stops: [0, 0.7],
                         ),
                       ),
@@ -128,7 +133,7 @@ class _DetailsPageState extends ConsumerState<DetailsPage> {
                         gradient: LinearGradient(
                           begin: Alignment.bottomCenter,
                           end: Alignment.topCenter,
-                          colors: [Color(0xB30A0A0D), Color(0x000A0A0D)],
+                          colors: [Color(0xB305060A), Color(0x0005060A)],
                           stops: [0.15, 0.6],
                         ),
                       ),
@@ -169,6 +174,8 @@ class _DetailsPageState extends ConsumerState<DetailsPage> {
                   SliverToBoxAdapter(child: _Episodes(details: details)),
                 if (details != null && details.cast.isNotEmpty)
                   SliverToBoxAdapter(child: _CastRow(cast: details.cast)),
+                if (details != null && details.franchise != null)
+                  SliverToBoxAdapter(child: _FranchiseRow(details: details)),
                 if (details != null && details.recommendations.isNotEmpty)
                   SliverToBoxAdapter(
                     child: MediaRow(
@@ -230,7 +237,7 @@ class _Header extends ConsumerWidget {
               alignment: Alignment.bottomLeft,
             ),
           )
-        : Text(
+        : GradientText(
             item.title,
             style: compact
                 ? AppText.largeTitle
@@ -240,30 +247,30 @@ class _Header extends ConsumerWidget {
           );
 
     final badges = Wrap(
-      spacing: Space.x2,
-      runSpacing: Space.x2,
+      spacing: 6,
+      runSpacing: 6,
       crossAxisAlignment: WrapCrossAlignment.center,
       children: [
         if (item.rating != null && item.rating! > 0)
-          _Badge(
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                const Icon(Icons.star_rounded, size: 13, color: AppColors.gold),
-                const SizedBox(width: 3),
-                Text(item.rating!.toStringAsFixed(1)),
-              ],
-            ),
+          SpecChip(
+            item.rating!.toStringAsFixed(1),
+            icon: Icons.star_rounded,
+            iconColor: AppColors.gold,
+            lit: true,
           ),
-        _Badge(child: Text(item.type.label)),
-        if (item.year != null) _Meta('${item.year}'),
-        if (runtime != null && runtime > 0) _Meta(_runtime(runtime)),
+        SpecChip(item.type.label.toUpperCase()),
+        if (item.year != null) SpecChip('${item.year}'),
+        if (runtime != null && runtime > 0)
+          SpecChip(
+            _runtime(runtime).toUpperCase(),
+            icon: Icons.schedule_rounded,
+          ),
         if (item.type == MediaType.series && (d?.seasons.isNotEmpty ?? false))
-          _Meta(
-            '${d!.seasons.length} season${d.seasons.length == 1 ? '' : 's'}',
+          SpecChip(
+            '${d!.seasons.length} SEASON${d.seasons.length == 1 ? '' : 'S'}',
           ),
         if (d?.status != null && item.type == MediaType.series)
-          _Meta(d!.status!),
+          SpecChip(d!.status!.toUpperCase()),
       ],
     );
 
@@ -348,8 +355,9 @@ class _Header extends ConsumerWidget {
           Text(
             d.tagline!,
             style: AppText.title3.copyWith(
-              color: const Color(0xD9FFFFFF),
+              color: const Color(0xFFD3E6FF),
               fontWeight: FontWeight.w500,
+              shadows: const [Shadow(color: Color(0x668FDBFF), blurRadius: 18)],
             ),
           ).animate().fadeIn(delay: 80.ms, duration: Motion.slow),
         ],
@@ -423,7 +431,12 @@ class _Header extends ConsumerWidget {
                     flex: 4,
                     child: ConstrainedBox(
                       constraints: const BoxConstraints(maxWidth: 520),
-                      child: overview,
+                      child: Glass(
+                        radius: Radii.xl,
+                        opacity: 0.04,
+                        padding: const EdgeInsets.all(Space.x6),
+                        child: overview,
+                      ),
                     ),
                   ),
               ],
@@ -440,43 +453,6 @@ class _Header extends ConsumerWidget {
             ),
     );
   }
-}
-
-class _Badge extends StatelessWidget {
-  const _Badge({required this.child});
-  final Widget child;
-
-  @override
-  Widget build(BuildContext context) => Container(
-    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-    decoration: BoxDecoration(
-      color: Colors.white.withValues(alpha: 0.14),
-      borderRadius: BorderRadius.circular(6),
-      border: Border.all(
-        color: Colors.white.withValues(alpha: 0.18),
-        width: 0.8,
-      ),
-    ),
-    child: DefaultTextStyle.merge(
-      style: AppText.footnote.copyWith(
-        color: AppColors.label,
-        fontWeight: FontWeight.w600,
-        letterSpacing: 0.2,
-      ),
-      child: child,
-    ),
-  );
-}
-
-class _Meta extends StatelessWidget {
-  const _Meta(this.text);
-  final String text;
-
-  @override
-  Widget build(BuildContext context) => Text(
-    text,
-    style: AppText.callout.copyWith(color: const Color(0xCCFFFFFF)),
-  );
 }
 
 class _GenreLink extends StatefulWidget {
@@ -719,7 +695,13 @@ class _EpisodesState extends ConsumerState<_Episodes> {
         children: [
           Padding(
             padding: EdgeInsets.symmetric(horizontal: context.gutter),
-            child: const Text('Episodes', style: AppText.title2),
+            child: const Row(
+              children: [
+                Text('Episodes', style: AppText.title2),
+                SizedBox(width: Space.x3),
+                Expanded(child: TitleRule()),
+              ],
+            ),
           ),
           const SizedBox(height: Space.x3),
           SizedBox(
@@ -1037,6 +1019,28 @@ class _About extends StatelessWidget {
           ),
         ],
       ),
+    );
+  }
+}
+
+/// Only titles from the same franchise: the TMDB collection plus the wider
+/// shared universe (e.g. every MCU film and series).
+class _FranchiseRow extends ConsumerWidget {
+  const _FranchiseRow({required this.details});
+  final MediaDetails details;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final f = ref.watch(franchiseProvider(details));
+    final data = f.value;
+    if (f.hasError || (f.hasValue && (data == null || data.items.isEmpty))) {
+      return const SizedBox.shrink();
+    }
+    return MediaRow(
+      title: 'More from this franchise',
+      subtitle: data?.name ?? details.franchise!.name,
+      items: data?.items ?? const [],
+      loading: f.isLoading,
     );
   }
 }

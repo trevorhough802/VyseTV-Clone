@@ -128,9 +128,16 @@ class _PosterCardState extends ConsumerState<PosterCard> {
         shape: RoundedSuperellipseBorder(borderRadius: radius),
         shadows: [
           BoxShadow(
-            color: Colors.black.withValues(alpha: _hot ? 0.6 : 0.35),
-            blurRadius: _hot ? 30 : 12,
-            offset: Offset(0, _hot ? 16 : 6),
+            color: Colors.black.withValues(alpha: _hot ? 0.65 : 0.35),
+            blurRadius: _hot ? 34 : 12,
+            offset: Offset(0, _hot ? 18 : 6),
+          ),
+          // Focus bloom: the accent glowing out from under the card.
+          BoxShadow(
+            color: AppColors.indigo.withValues(alpha: _hot ? 0.45 : 0),
+            blurRadius: _hot ? 40 : 0,
+            spreadRadius: _hot ? -2 : -12,
+            offset: Offset(0, _hot ? 10 : 0),
           ),
         ],
       ),
@@ -217,25 +224,25 @@ class _PosterCardState extends ConsumerState<PosterCard> {
                         gradient: RadialGradient(
                           center: Alignment(t.dx, t.dy),
                           radius: 1.1,
-                          colors: const [Color(0x22FFFFFF), Color(0x00FFFFFF)],
+                          colors: const [Color(0x2EFFFFFF), Color(0x00FFFFFF)],
                         ),
                       ),
                     ),
                   ),
                 ),
-              // Hairline edge.
+              // Edge: a hairline at rest, a lit accent rim on focus.
               IgnorePointer(
-                child: DecoratedBox(
-                  decoration: ShapeDecoration(
-                    shape: RoundedSuperellipseBorder(
-                      borderRadius: radius,
-                      side: BorderSide(
-                        color: Colors.white.withValues(
-                          alpha: _hot ? 0.22 : 0.07,
-                        ),
-                        width: 0.8,
-                      ),
-                    ),
+                child: CustomPaint(
+                  painter: RimPainter(
+                    radius: Radii.card,
+                    width: _hot ? 1.4 : 0.8,
+                    gradient: _hot
+                        ? AppColors.focusRim
+                        : const LinearGradient(
+                            begin: Alignment.topLeft,
+                            end: Alignment.bottomRight,
+                            colors: [Color(0x2EFFFFFF), Color(0x0AFFFFFF)],
+                          ),
                   ),
                 ),
               ),
@@ -281,7 +288,7 @@ class _PosterCardState extends ConsumerState<PosterCard> {
               onTapUp: (_) => setState(() => _down = false),
               onTapCancel: () => setState(() => _down = false),
               child: AnimatedScale(
-                scale: _down ? 0.97 : (_hot ? 1.045 : 1),
+                scale: _down ? 0.97 : (_hot ? 1.06 : 1),
                 duration: Motion.base,
                 curve: Motion.emphasized,
                 child: ValueListenableBuilder<Offset>(
@@ -355,8 +362,18 @@ class SectionTitle extends StatelessWidget {
     ),
     child: Row(
       children: [
-        Expanded(child: Text(title, style: AppText.title2)),
-        ?trailing,
+        Flexible(
+          flex: 12,
+          child: Text(
+            title,
+            style: AppText.title2,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+          ),
+        ),
+        const SizedBox(width: Space.x3),
+        const Expanded(flex: 1, child: TitleRule()),
+        if (trailing != null) ...[const SizedBox(width: Space.x3), trailing!],
       ],
     ),
   );

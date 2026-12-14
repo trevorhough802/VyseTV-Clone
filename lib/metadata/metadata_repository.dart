@@ -147,3 +147,15 @@ final genreByNameProvider = FutureProvider.family<Genre, GenreLookup>((
   }
   return Genre(a.name, a.name);
 });
+
+/// "More from this franchise" for a title (TMDB only; Cinemeta has no
+/// franchise data). Null when the title isn't part of one.
+final franchiseProvider = FutureProvider.family<Franchise?, MediaDetails>((
+  ref,
+  d,
+) async {
+  final f = d.franchise;
+  final p = ref.watch(metadataProvider);
+  if (f == null || p is! TmdbClient) return null;
+  return p.franchise(f, self: d.item.key);
+});

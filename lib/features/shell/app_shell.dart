@@ -1,5 +1,3 @@
-import 'dart:ui';
-
 import 'package:flutter/scheduler.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_animate/flutter_animate.dart';
@@ -10,6 +8,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../core/settings.dart';
 import '../../core/theme.dart';
 import '../../sync/simkl.dart';
+import '../../widgets/controls.dart';
 import '../../widgets/effects.dart';
 import '../../widgets/update_banner.dart';
 import '../search/search_page.dart';
@@ -189,50 +188,72 @@ class _AppShellState extends ConsumerState<AppShell> {
 }
 
 class _Logo extends StatelessWidget {
-  const _Logo();
+  const _Logo({this.compact = false});
+  final bool compact;
 
   @override
   Widget build(BuildContext context) => Row(
     mainAxisSize: MainAxisSize.min,
     children: [
-      Container(
-        width: 30,
-        height: 30,
-        decoration: ShapeDecoration(
-          gradient: const LinearGradient(
-            begin: Alignment.topLeft,
-            end: Alignment.bottomRight,
-            colors: [Color(0xFFFFFFFF), Color(0xFFBFC3D6)],
+      const LogoGlyph(size: 30),
+      if (!compact) ...[
+        const SizedBox(width: Space.x3),
+        const GradientText(
+          'Cinevora',
+          style: TextStyle(
+            fontFamily: 'InterDisplay',
+            fontSize: 19,
+            fontWeight: FontWeight.w700,
+            letterSpacing: -0.5,
           ),
-          shape: RoundedSuperellipseBorder(
-            borderRadius: BorderRadius.circular(9),
-          ),
-          shadows: const [
-            BoxShadow(
-              color: Color(0x55000000),
-              blurRadius: 12,
-              offset: Offset(0, 4),
-            ),
-          ],
         ),
-        child: const Icon(
-          Icons.play_arrow_rounded,
-          size: 22,
-          color: Colors.black,
-        ),
-      ),
-      const SizedBox(width: Space.x3),
-      const Text(
-        'Cinevora',
-        style: TextStyle(
-          fontFamily: 'InterDisplay',
-          fontSize: 20,
-          fontWeight: FontWeight.w700,
-          letterSpacing: -0.6,
-          color: AppColors.label,
-        ),
-      ),
+      ],
     ],
+  );
+}
+
+/// The app mark: an aperture of accent light around a play glyph.
+class LogoGlyph extends StatelessWidget {
+  const LogoGlyph({super.key, this.size = 30});
+  final double size;
+
+  @override
+  Widget build(BuildContext context) => Container(
+    width: size,
+    height: size,
+    decoration: BoxDecoration(
+      shape: BoxShape.circle,
+      gradient: const SweepGradient(
+        colors: [
+          AppColors.ice,
+          AppColors.indigo,
+          AppColors.orchid,
+          AppColors.ice,
+        ],
+      ),
+      boxShadow: [
+        BoxShadow(
+          color: AppColors.indigo.withValues(alpha: 0.6),
+          blurRadius: size * 0.6,
+        ),
+      ],
+    ),
+    padding: EdgeInsets.all(size * 0.09),
+    child: Container(
+      decoration: const BoxDecoration(
+        shape: BoxShape.circle,
+        gradient: RadialGradient(
+          center: Alignment(-0.3, -0.4),
+          colors: [Color(0xFF2A2F45), Color(0xFF07080D)],
+        ),
+      ),
+      child: Icon(
+        Icons.play_arrow_rounded,
+        size: size * 0.6,
+        color: Colors.white,
+        shadows: const [Shadow(color: AppColors.ice, blurRadius: 10)],
+      ),
+    ),
   );
 }
 
@@ -253,102 +274,118 @@ class _Toolbar extends StatelessWidget {
   Widget build(BuildContext context) {
     final top = MediaQuery.paddingOf(context).top;
     final gutter = context.gutter;
-    final bar = SizedBox(
-      height: toolbarHeight + top,
-      child: Padding(
-        padding: EdgeInsets.fromLTRB(gutter, top, gutter - Space.x2, 0),
-        child: Row(
-          children: [
-            Expanded(
-              child: Align(
-                alignment: Alignment.centerLeft,
-                child: GestureDetector(
-                  onTap: () => onTap(Tabs.home),
-                  child: const MouseRegion(
-                    cursor: SystemMouseCursors.click,
-                    child: _Logo(),
-                  ),
-                ),
-              ),
+    // A floating command bar: one frosted capsule holding the mark, the
+    // tabs and search, hovering above every page.
+    final bar = Padding(
+      padding: EdgeInsets.fromLTRB(
+        gutter - Space.x3,
+        top + 12,
+        gutter - Space.x3,
+        8,
+      ),
+      child: AnimatedContainer(
+        duration: Motion.slow,
+        curve: Motion.standard,
+        decoration: BoxDecoration(
+          borderRadius: BorderRadius.circular(Radii.pill),
+          boxShadow: [
+            BoxShadow(
+              color: Colors.black.withValues(alpha: scrolled ? 0.45 : 0.2),
+              blurRadius: 30,
+              offset: const Offset(0, 10),
             ),
-            _Segmented(
-              dests: const [_home, _discover, _library],
-              index: index,
-              onTap: onTap,
-            ),
-            Expanded(
-              child: Row(
-                mainAxisAlignment: MainAxisAlignment.end,
-                children: [
-                  Flexible(
-                    child: _ToolbarSearch(
-                      focus: searchFocus,
-                      onOpen: () => onTap(Tabs.search),
-                    ),
-                  ),
-                  const SizedBox(width: Space.x2),
-                  _RoundButton(
-                    icon: index == Tabs.settings
-                        ? Icons.settings_rounded
-                        : Icons.settings_outlined,
-                    selected: index == Tabs.settings,
-                    tooltip: 'Settings',
-                    onTap: () => onTap(Tabs.settings),
-                  ),
-                  const _Account(),
-                ],
-              ),
+            BoxShadow(
+              color: AppColors.indigo.withValues(alpha: scrolled ? 0.18 : 0.08),
+              blurRadius: 40,
+              spreadRadius: -8,
             ),
           ],
+        ),
+        child: Glass(
+          radius: Radii.pill,
+          opacity: scrolled ? 0.07 : 0.04,
+          blur: 34,
+          child: SizedBox(
+            height: 56,
+            child: Row(
+              children: [
+                Expanded(
+                  child: Align(
+                    alignment: Alignment.centerLeft,
+                    child: Padding(
+                      padding: const EdgeInsets.only(left: 13),
+                      child: GestureDetector(
+                        onTap: () => onTap(Tabs.home),
+                        child: MouseRegion(
+                          cursor: SystemMouseCursors.click,
+                          child: _Logo(compact: !context.isExpandedNav),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+                _Segmented(
+                  dests: const [_home, _discover, _library],
+                  index: index,
+                  onTap: onTap,
+                ),
+                Expanded(
+                  child: Row(
+                    mainAxisAlignment: MainAxisAlignment.end,
+                    children: [
+                      Flexible(
+                        child: _ToolbarSearch(
+                          focus: searchFocus,
+                          onOpen: () => onTap(Tabs.search),
+                        ),
+                      ),
+                      const SizedBox(width: Space.x2),
+                      _RoundButton(
+                        icon: index == Tabs.settings
+                            ? Icons.settings_rounded
+                            : Icons.settings_outlined,
+                        selected: index == Tabs.settings,
+                        tooltip: 'Settings',
+                        onTap: () => onTap(Tabs.settings),
+                      ),
+                      const _Account(),
+                      const SizedBox(width: 6),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ),
         ),
       ),
     );
 
-    // Clear over the hero; frosted material once content slides under.
     return Stack(
-      children: [
-        Positioned.fill(
-          child: IgnorePointer(
-            child: AnimatedOpacity(
-              opacity: scrolled ? 1 : 0,
-              duration: Motion.slow,
-              curve: Motion.standard,
-              child: ClipRect(
-                child: BackdropFilter(
-                  filter: ImageFilter.blur(sigmaX: 30, sigmaY: 30),
+          children: [
+            // Soft shade so the bar reads over bright artwork.
+            Positioned.fill(
+              child: IgnorePointer(
+                child: AnimatedOpacity(
+                  opacity: scrolled ? 0.0 : 1,
+                  duration: Motion.slow,
                   child: const DecoratedBox(
                     decoration: BoxDecoration(
-                      color: Color(0xB30A0A0D),
-                      border: Border(
-                        bottom: BorderSide(color: AppColors.hairline),
+                      gradient: LinearGradient(
+                        begin: Alignment.topCenter,
+                        end: Alignment.bottomCenter,
+                        colors: [Color(0x80000000), Color(0x00000000)],
                       ),
                     ),
                   ),
                 ),
               ),
             ),
-          ),
-        ),
-        Positioned.fill(
-          child: IgnorePointer(
-            child: AnimatedOpacity(
-              opacity: scrolled ? 0 : 1,
-              duration: Motion.slow,
-              child: const DecoratedBox(
-                decoration: BoxDecoration(
-                  gradient: LinearGradient(
-                    begin: Alignment.topCenter,
-                    end: Alignment.bottomCenter,
-                    colors: [Color(0x99000000), Color(0x00000000)],
-                  ),
-                ),
-              ),
-            ),
-          ),
-        ),
-        bar,
-      ],
-    ).animate().fadeIn(duration: Motion.slow).moveY(begin: -8, end: 0);
+            bar,
+          ],
+        )
+        .animate()
+        .fadeIn(duration: Motion.slow)
+        .moveY(begin: -12, end: 0, curve: Motion.emphasized);
   }
 }
 
@@ -364,16 +401,18 @@ class _Segmented extends StatelessWidget {
   final int index;
   final ValueChanged<int> onTap;
 
-  static const _itemW = 112.0;
-  static const _h = 40.0;
+  static const _itemW = 104.0;
+  static const _h = 38.0;
 
   @override
   Widget build(BuildContext context) {
     final sel = dests.indexWhere((d) => d.index == index);
-    return Glass(
-      radius: 99,
-      opacity: 0.06,
-      blur: 24,
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        color: Colors.black.withValues(alpha: 0.28),
+        borderRadius: BorderRadius.circular(99),
+        border: Border.all(color: Colors.white.withValues(alpha: 0.06)),
+      ),
       child: Padding(
         padding: const EdgeInsets.all(4),
         child: SizedBox(
@@ -395,11 +434,21 @@ class _Segmented extends StatelessWidget {
                     decoration: BoxDecoration(
                       color: Colors.white,
                       borderRadius: BorderRadius.circular(99),
-                      boxShadow: const [
+                      gradient: const LinearGradient(
+                        begin: Alignment.topCenter,
+                        end: Alignment.bottomCenter,
+                        colors: [Colors.white, Color(0xFFE3E7F2)],
+                      ),
+                      boxShadow: [
                         BoxShadow(
-                          color: Color(0x40000000),
-                          blurRadius: 10,
-                          offset: Offset(0, 3),
+                          color: AppColors.ice.withValues(alpha: 0.45),
+                          blurRadius: 18,
+                          spreadRadius: -3,
+                        ),
+                        BoxShadow(
+                          color: AppColors.indigo.withValues(alpha: 0.35),
+                          blurRadius: 30,
+                          offset: const Offset(0, 4),
                         ),
                       ],
                     ),
@@ -527,11 +576,25 @@ class _ToolbarSearchState extends ConsumerState<_ToolbarSearch> {
       duration: Motion.slow,
       curve: Motion.emphasized,
       width: focused ? 340 : (context.isExpandedNav ? 280 : 200),
-      height: 44,
-      child: Glass(
-        radius: 99,
-        opacity: focused ? 0.14 : 0.06,
-        blur: 24,
+      height: 42,
+      decoration: BoxDecoration(
+        color: Colors.black.withValues(alpha: focused ? 0.4 : 0.28),
+        borderRadius: BorderRadius.circular(99),
+        border: Border.all(
+          color: focused
+              ? AppColors.ice.withValues(alpha: 0.6)
+              : Colors.white.withValues(alpha: 0.06),
+        ),
+        boxShadow: [
+          BoxShadow(
+            color: AppColors.ice.withValues(alpha: focused ? 0.3 : 0),
+            blurRadius: 20,
+            spreadRadius: -4,
+          ),
+        ],
+      ),
+      child: Material(
+        type: MaterialType.transparency,
         child: Row(
           children: [
             const SizedBox(width: Space.x4),
@@ -632,14 +695,29 @@ class _RoundButtonState extends State<_RoundButton> {
         onTap: widget.onTap,
         child: AnimatedContainer(
           duration: Motion.fast,
-          width: 44,
-          height: 44,
+          width: 42,
+          height: 42,
           decoration: BoxDecoration(
             shape: BoxShape.circle,
             color: widget.selected
                 ? Colors.white
-                : Colors.white.withValues(alpha: _hot ? 0.16 : 0.08),
-            border: Border.all(color: const Color(0x1FFFFFFF), width: 0.8),
+                : (_hot
+                      ? Colors.white.withValues(alpha: 0.14)
+                      : Colors.black.withValues(alpha: 0.28)),
+            border: Border.all(
+              color: _hot && !widget.selected
+                  ? AppColors.ice.withValues(alpha: 0.6)
+                  : Colors.white.withValues(alpha: 0.06),
+            ),
+            boxShadow: [
+              BoxShadow(
+                color: AppColors.ice.withValues(
+                  alpha: widget.selected || _hot ? 0.4 : 0,
+                ),
+                blurRadius: 18,
+                spreadRadius: -3,
+              ),
+            ],
           ),
           child: Icon(
             widget.icon,
@@ -666,8 +744,8 @@ class _Account extends ConsumerWidget {
       child: Tooltip(
         message: 'Synced with Simkl as $name',
         child: Container(
-          width: 44,
-          height: 44,
+          width: 42,
+          height: 42,
           alignment: Alignment.center,
           decoration: const BoxDecoration(
             shape: BoxShape.circle,
@@ -760,11 +838,33 @@ class _TabBar extends StatelessWidget {
                     top: 5,
                     bottom: 5,
                     width: w - 10,
-                    child: DecoratedBox(
-                      decoration: BoxDecoration(
-                        color: Colors.white.withValues(alpha: 0.14),
-                        borderRadius: BorderRadius.circular(27),
-                      ),
+                    child: Stack(
+                      children: [
+                        Positioned.fill(
+                          child: DecoratedBox(
+                            decoration: BoxDecoration(
+                              color: Colors.white.withValues(alpha: 0.12),
+                              borderRadius: BorderRadius.circular(27),
+                              boxShadow: [
+                                BoxShadow(
+                                  color: AppColors.indigo.withValues(
+                                    alpha: 0.35,
+                                  ),
+                                  blurRadius: 20,
+                                  spreadRadius: -6,
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                        // A filament of light under the active tab.
+                        Positioned(
+                          left: (w - 10) * 0.3,
+                          right: (w - 10) * 0.3,
+                          bottom: 3,
+                          child: const AccentLine(height: 2.5),
+                        ),
+                      ],
                     ),
                   ),
                   Row(
@@ -787,6 +887,14 @@ class _TabBar extends StatelessWidget {
                                     color: d.index == index
                                         ? AppColors.label
                                         : AppColors.textDim,
+                                    shadows: d.index == index
+                                        ? const [
+                                            Shadow(
+                                              color: AppColors.ice,
+                                              blurRadius: 14,
+                                            ),
+                                          ]
+                                        : null,
                                   ),
                                 ),
                                 const SizedBox(height: 3),

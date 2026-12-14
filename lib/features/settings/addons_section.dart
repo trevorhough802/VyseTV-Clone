@@ -1,10 +1,11 @@
-import 'package:flutter_animate/flutter_animate.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../core/theme.dart';
 import '../../sources/stremio_addons.dart';
+import '../../widgets/effects.dart';
 import '../../widgets/media_cards.dart';
+import 'settings_widgets.dart';
 
 /// Install, enable, reorder and remove Stremio-protocol addons.
 class AddonsSection extends ConsumerStatefulWidget {
@@ -55,84 +56,93 @@ class _AddonsSectionState extends ConsumerState<AddonsSection> {
   Widget build(BuildContext context) {
     final addons = ref.watch(addonsProvider);
     final n = ref.read(addonsProvider.notifier);
+    final compact = context.isCompact;
     return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        TextField(
-          controller: _url,
-          onSubmitted: (_) => _install(),
-          decoration: InputDecoration(
-            labelText: 'Addon manifest URL',
-            hintText: 'https://…/manifest.json or stremio://…',
-            errorText: _error,
-            prefixIcon: const Icon(Icons.extension_rounded),
-            suffixIcon: _busy
-                ? const Padding(
-                    padding: EdgeInsets.all(14),
-                    child: SizedBox(
-                      width: 18,
-                      height: 18,
-                      child: CircularProgressIndicator(strokeWidth: 2),
-                    ),
-                  )
-                : IconButton(
-                    tooltip: 'Install',
-                    icon: const Icon(Icons.add_circle_rounded),
-                    onPressed: _install,
-                  ),
-          ),
+        SettingsGroup(
+          title: 'Install an addon',
+          footer:
+              'Any Stremio addon works: paste its manifest URL. Addons are '
+              'asked for streams in the order below.',
+          children: [
+            TextField(
+              controller: _url,
+              onSubmitted: (_) => _install(),
+              decoration: InputDecoration(
+                labelText: 'Addon manifest URL',
+                hintText: 'https://…/manifest.json or stremio://…',
+                errorText: _error,
+                prefixIcon: const Icon(Icons.extension_rounded),
+                suffixIcon: _busy
+                    ? const Padding(
+                        padding: EdgeInsets.all(14),
+                        child: SizedBox(
+                          width: 18,
+                          height: 18,
+                          child: CircularProgressIndicator(strokeWidth: 2),
+                        ),
+                      )
+                    : IconButton(
+                        tooltip: 'Install',
+                        icon: const Icon(Icons.add_circle_rounded),
+                        onPressed: _install,
+                      ),
+              ),
+            ),
+          ],
         ),
-        const SizedBox(height: 12),
-        if (addons.isEmpty)
-          const Text(
-            'No addons installed. Paste any Stremio addon manifest URL to add '
-            'its streams to the source list.',
-            style: TextStyle(color: AppColors.textDim, fontSize: 13),
-          )
-        else
-          ReorderableListView.builder(
-            shrinkWrap: true,
-            physics: const NeverScrollableScrollPhysics(),
-            buildDefaultDragHandles: false,
-            itemCount: addons.length,
-            onReorderItem: n.reorder,
-            itemBuilder: (_, i) {
-              final a = addons[i];
-              return Padding(
-                key: ValueKey(a.transportUrl),
-                padding: const EdgeInsets.only(bottom: 8),
-                child: Container(
-                  decoration: BoxDecoration(
-                    color: Colors.white.withValues(alpha: 0.05),
-                    borderRadius: BorderRadius.circular(14),
+        SettingsGroup(
+          title: 'Installed · ${addons.length}',
+          footer: addons.length > 1
+              ? (compact
+                    ? 'Press and hold an addon, then drag, to reorder.'
+                    : 'Drag the handle to reorder.')
+              : null,
+          padded: addons.isEmpty,
+          children: [
+            if (addons.isEmpty)
+              const SettingsNote(
+                'No addons installed yet. Paste a manifest URL above to add '
+                'its streams to the source list.',
+              )
+            else
+              // Fixed-height rows in a non-scrolling list: the page owns
+              // the scrolling, so the list can never grow without bound.
+              ReorderableListView.builder(
+                shrinkWrap: true,
+                physics: const NeverScrollableScrollPhysics(),
+                buildDefaultDragHandles: false,
+                itemCount: addons.length,
+                onReorderItem: n.reorder,
+                proxyDecorator: (child, _, _) => Material(
+                  color: Colors.transparent,
+                  child: Glass(
+                    radius: Radii.md,
+                    glow: AppColors.indigo,
+                    child: child,
                   ),
-                  child: ListTile(
+                ),
+                itemBuilder: (_, i) {
+                  final a = addons[i];
+                  final tile = SettingsTile(
+                    title: a.name.replaceAll(RegExp(r'\s+'), ' ').trim(),
+                    subtitle: [
+                      if (a.version.isNotEmpty) 'v${a.version}',
+                      a.hasStreams ? 'Streams' : 'No streams',
+                      if (a.types.isNotEmpty) a.types.join(', '),
+                    ].join('  ·  '),
                     leading: ClipRRect(
-                      borderRadius: BorderRadius.circular(10),
+                      borderRadius: BorderRadius.circular(9),
                       child: SizedBox(
-                        width: 40,
-                        height: 40,
+                        width: 36,
+                        height: 36,
                         child: a.logo == null
                             ? const ColoredBox(
-                                color: AppColors.surfaceHigh,
-                                child: Icon(Icons.extension_rounded),
+                                color: AppColors.surfaceHigher,
+                                child: Icon(Icons.extension_rounded, size: 20),
                               )
                             : NetImage(a.logo, fit: BoxFit.contain),
-                      ),
-                    ),
-                    title: Text(
-                      a.name,
-                      style: const TextStyle(fontWeight: FontWeight.w700),
-                    ),
-                    subtitle: Text(
-                      [
-                        if (a.version.isNotEmpty) 'v${a.version}',
-                        a.hasStreams ? 'streams' : 'no streams',
-                        if (a.types.isNotEmpty) a.types.join(', '),
-                      ].join('  ·  '),
-                      style: const TextStyle(
-                        color: AppColors.textDim,
-                        fontSize: 12,
                       ),
                     ),
                     trailing: Row(
@@ -142,22 +152,45 @@ class _AddonsSectionState extends ConsumerState<AddonsSection> {
                           value: a.enabled,
                           onChanged: (v) => n.setEnabled(a, v),
                         ),
-                        IconButton(
-                          tooltip: 'Remove',
-                          icon: const Icon(Icons.delete_outline_rounded),
-                          onPressed: () => n.remove(a),
+                        RowMenu(
+                          actions: [
+                            (
+                              'Remove',
+                              Icons.delete_outline_rounded,
+                              () => n.remove(a),
+                            ),
+                          ],
                         ),
-                        ReorderableDragStartListener(
-                          index: i,
-                          child: const Icon(Icons.drag_indicator_rounded),
-                        ),
+                        if (!compact)
+                          ReorderableDragStartListener(
+                            index: i,
+                            child: const MouseRegion(
+                              cursor: SystemMouseCursors.grab,
+                              child: Padding(
+                                padding: EdgeInsets.all(4),
+                                child: Icon(
+                                  Icons.drag_indicator_rounded,
+                                  color: AppColors.textFaint,
+                                ),
+                              ),
+                            ),
+                          ),
                       ],
                     ),
-                  ),
-                ),
-              ).animate().fadeIn(delay: (40 * i).ms).slideX(begin: 0.05);
-            },
-          ),
+                  );
+                  return KeyedSubtree(
+                    key: ValueKey(a.transportUrl),
+                    child: compact
+                        ? ReorderableDelayedDragStartListener(
+                            index: i,
+                            child: tile,
+                          )
+                        : tile,
+                  );
+                },
+              ),
+          ],
+        ),
       ],
     );
   }

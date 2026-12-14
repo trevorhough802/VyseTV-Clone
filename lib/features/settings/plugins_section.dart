@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../core/theme.dart';
+import 'settings_widgets.dart';
 import '../../sources/plugins/plugin_repos.dart';
 import '../../widgets/media_cards.dart';
 
@@ -38,7 +39,6 @@ class _PluginsSectionState extends ConsumerState<PluginsSection> {
       final r = await ref.read(pluginReposProvider.notifier).add(v);
       if (!mounted) return;
       _url.clear();
-      setState(() => _open.add(r.url));
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text('Added ${r.name}: ${r.scrapers.length} providers'),
@@ -151,40 +151,30 @@ class _RepoCard extends StatelessWidget {
       ),
       child: Column(
         children: [
-          ListTile(
+          SettingsTile(
             onTap: onToggleOpen,
             leading: Container(
-              width: 40,
-              height: 40,
+              width: 36,
+              height: 36,
               decoration: BoxDecoration(
                 gradient: AppColors.accent,
-                borderRadius: BorderRadius.circular(10),
+                borderRadius: BorderRadius.circular(9),
               ),
-              child: const Icon(Icons.hub_rounded),
+              child: const Icon(Icons.hub_rounded, size: 20),
             ),
-            title: Text(
-              repo.name,
-              style: const TextStyle(fontWeight: FontWeight.w700),
-            ),
-            subtitle: Text(
-              [
-                if (repo.version != null) 'v${repo.version}',
-                '$on of ${repo.scrapers.length} providers on',
-              ].join('  ·  '),
-              style: const TextStyle(color: AppColors.textDim, fontSize: 12),
-            ),
+            title: repo.name,
+            subtitle: [
+              if (repo.version != null) 'v${repo.version}',
+              '$on of ${repo.scrapers.length} providers on',
+            ].join('  ·  '),
             trailing: Row(
               mainAxisSize: MainAxisSize.min,
               children: [
-                IconButton(
-                  tooltip: 'Update',
-                  icon: const Icon(Icons.refresh_rounded),
-                  onPressed: onRefresh,
-                ),
-                IconButton(
-                  tooltip: 'Remove',
-                  icon: const Icon(Icons.delete_outline_rounded),
-                  onPressed: onRemove,
+                RowMenu(
+                  actions: [
+                    ('Update', Icons.refresh_rounded, onRefresh),
+                    ('Remove', Icons.delete_outline_rounded, onRemove),
+                  ],
                 ),
                 AnimatedRotation(
                   turns: open ? 0.5 : 0,
@@ -219,6 +209,8 @@ class _RepoCard extends StatelessWidget {
                           ),
                           title: Text(
                             s.name,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
                             style: const TextStyle(fontWeight: FontWeight.w600),
                           ),
                           subtitle: Text(

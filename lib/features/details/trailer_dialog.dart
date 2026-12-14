@@ -1,3 +1,7 @@
+import 'dart:io';
+
+import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_animate/flutter_animate.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -41,10 +45,17 @@ class _TrailerDialog extends ConsumerStatefulWidget {
   ConsumerState<_TrailerDialog> createState() => _TrailerDialogState();
 }
 
+bool get _isDesktop =>
+    !kIsWeb && (Platform.isWindows || Platform.isLinux || Platform.isMacOS);
+
 class _TrailerDialogState extends ConsumerState<_TrailerDialog> {
   late final _player = Player();
   late final _video = VideoController(_player);
+  final _focus = FocusNode(debugLabel: 'trailer');
   bool _failed = false;
+
+  /// Fills the window (and the screen, on desktop and phones).
+  bool _full = false;
 
   @override
   void initState() {
@@ -71,79 +82,174 @@ class _TrailerDialogState extends ConsumerState<_TrailerDialog> {
     );
   }
 
+  Future<void> _setFull(bool v) async {
+    if (v == _full) return;
+    setState(() => _full = v);
+    if (_isDesktop) {
+      v
+          ? await defaultEnterNativeFullscreen()
+          : await defaultExitNativeFullscreen();
+    } else if (!kIsWeb) {
+      // Phones: landscape, no system bars, like the main player.
+      await SystemChrome.setEnabledSystemUIMode(
+        v ? SystemUiMode.immersiveSticky : SystemUiMode.edgeToEdge,
+      );
+      await SystemChrome.setPreferredOrientations(
+        v
+            ? const [
+                DeviceOrientation.landscapeLeft,
+                DeviceOrientation.landscapeRight,
+              ]
+            : const [],
+      );
+    }
+  }
+
+  void _toggleFull() => _setFull(!_full);
+
+  void _close() {
+    if (_full) _setFull(false);
+    Navigator.of(context).pop();
+  }
+
   @override
   void dispose() {
+    if (_full) {
+      if (_isDesktop) {
+        defaultExitNativeFullscreen();
+      } else if (!kIsWeb) {
+        SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
+        SystemChrome.setPreferredOrientations(const []);
+      }
+    }
+    _focus.dispose();
     _player.dispose();
     super.dispose();
   }
 
+  Widget _failedView() => Center(
+    child: Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        const Icon(
+          Icons.movie_filter_outlined,
+          size: 44,
+          color: Colors.white54,
+        ),
+        const SizedBox(height: 14),
+        const Text(
+          "YouTube didn't hand over this trailer.",
+          style: TextStyle(
+            color: Colors.white,
+            fontSize: 17,
+            fontWeight: FontWeight.w600,
+          ),
+        ),
+        const SizedBox(height: 6),
+        const Text(
+          'Settings › Diagnostics shows why.',
+          style: TextStyle(color: Colors.white60),
+        ),
+        const SizedBox(height: 20),
+        FilledButton.icon(
+          onPressed: _openOnYouTube,
+          icon: const Icon(Icons.open_in_new_rounded),
+          label: const Text('Watch on YouTube'),
+        ),
+      ],
+    ),
+  );
+
   @override
   Widget build(BuildContext context) {
-    return SafeArea(
-      child: Center(
-        child: Padding(
-          padding: const EdgeInsets.all(24),
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 1280),
-            child: AspectRatio(
-              aspectRatio: 16 / 9,
-              child: ClipRRect(
-                borderRadius: BorderRadius.circular(20),
-                child: Material(
-                  color: Colors.black,
-                  child: Stack(
-                    fit: StackFit.expand,
-                    children: [
-                      if (_failed)
-                        Center(
-                          child: Column(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              const Icon(
-                                Icons.movie_filter_outlined,
-                                size: 44,
-                                color: Colors.white54,
-                              ),
-                              const SizedBox(height: 14),
-                              const Text(
-                                "YouTube didn't hand over this trailer.",
-                                style: TextStyle(
-                                  color: Colors.white,
-                                  fontSize: 17,
-                                  fontWeight: FontWeight.w600,
-                                ),
-                              ),
-                              const SizedBox(height: 6),
-                              const Text(
-                                'Settings › Diagnostics shows why.',
-                                style: TextStyle(color: Colors.white60),
-                              ),
-                              const SizedBox(height: 20),
-                              FilledButton.icon(
-                                onPressed: _openOnYouTube,
-                                icon: const Icon(Icons.open_in_new_rounded),
-                                label: const Text('Watch on YouTube'),
+    final stage = Material(
+      color: Colors.black,
+      child: Stack(
+        fit: StackFit.expand,
+        children: [
+          if (_failed)
+            _failedView()
+          else
+            Video(
+              controller: _video,
+              controls: NoVideoControls,
+              fit: BoxFit.contain,
+            ),
+          if (!_failed)
+            SimplePlayerControls(
+              player: _player,
+              fullscreen: _full,
+              onFullscreen: _toggleFull,
+            ),
+          Positioned(
+            top: _full ? MediaQuery.paddingOf(context).top + 16 : 12,
+            right: _full ? 16 : 12,
+            child: GlassButton(
+              icon: Icons.close_rounded,
+              onPressed: _close,
+            ).animate().fadeIn(delay: 300.ms),
+          ),
+        ],
+      ),
+    );
+
+    // One tree for both modes so the player surface is never rebuilt:
+    // the frame animates between a centred 16:9 card and the full window.
+    return CallbackShortcuts(
+      bindings: {
+        const SingleActivator(LogicalKeyboardKey.keyF): _toggleFull,
+        const SingleActivator(LogicalKeyboardKey.f11): _toggleFull,
+        const SingleActivator(LogicalKeyboardKey.space): _player.playOrPause,
+        const SingleActivator(LogicalKeyboardKey.escape): () =>
+            _full ? _setFull(false) : _close(),
+      },
+      child: Focus(
+        focusNode: _focus,
+        autofocus: true,
+        child: LayoutBuilder(
+          builder: (context, c) {
+            const pad = 24.0;
+            final maxW = (c.maxWidth - pad * 2).clamp(0.0, 1280.0);
+            final maxH = c.maxHeight - pad * 2;
+            var w = maxW;
+            var h = w * 9 / 16;
+            if (h > maxH) {
+              h = maxH;
+              w = h * 16 / 9;
+            }
+            return Stack(
+              children: [
+                AnimatedPositioned(
+                  duration: const Duration(milliseconds: 420),
+                  curve: const Cubic(0.2, 0, 0, 1),
+                  left: _full ? 0 : (c.maxWidth - w) / 2,
+                  top: _full ? 0 : (c.maxHeight - h) / 2,
+                  width: _full ? c.maxWidth : w,
+                  height: _full ? c.maxHeight : h,
+                  child: AnimatedContainer(
+                    duration: const Duration(milliseconds: 420),
+                    curve: const Cubic(0.2, 0, 0, 1),
+                    clipBehavior: Clip.antiAlias,
+                    decoration: BoxDecoration(
+                      color: Colors.black,
+                      borderRadius: BorderRadius.circular(_full ? 0 : 20),
+                      boxShadow: _full
+                          ? const []
+                          : [
+                              BoxShadow(
+                                color: const Color(0xFF7C8CFF)
+                                    .withValues(alpha: 0.25),
+                                blurRadius: 80,
+                                spreadRadius: -10,
                               ),
                             ],
-                          ),
-                        )
-                      else
-                        Video(controller: _video, controls: NoVideoControls),
-                      if (!_failed) SimplePlayerControls(player: _player),
-                      Positioned(
-                        top: 12,
-                        right: 12,
-                        child: GlassButton(
-                          icon: Icons.close_rounded,
-                          onPressed: () => Navigator.of(context).pop(),
-                        ).animate().fadeIn(delay: 300.ms),
-                      ),
-                    ],
+                    ),
+                    child: stage,
                   ),
                 ),
-              ),
-            ),
-          ),
+              ],
+            );
+          },
         ),
       ),
     );

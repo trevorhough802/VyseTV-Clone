@@ -2,6 +2,7 @@ import 'package:flutter_animate/flutter_animate.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../core/theme.dart';
+import 'effects.dart';
 
 /// Filter capsule. Idle: quiet translucent fill. Selected: solid white with
 /// dark label (the system's selected-segment look).
@@ -59,9 +60,29 @@ class _PillState extends State<Pill> {
             decoration: BoxDecoration(
               color: sel
                   ? Colors.white
-                  : Colors.white.withValues(alpha: _hot ? 0.14 : 0.08),
+                  : Colors.white.withValues(alpha: _hot ? 0.14 : 0.07),
               borderRadius: BorderRadius.circular(99),
+              boxShadow: [
+                BoxShadow(
+                  color: AppColors.ice.withValues(
+                    alpha: sel ? 0.35 : (_hot ? 0.18 : 0),
+                  ),
+                  blurRadius: sel || _hot ? 18 : 0,
+                  spreadRadius: -4,
+                ),
+              ],
             ),
+            foregroundDecoration: sel
+                ? null
+                : BoxDecoration(
+                    borderRadius: BorderRadius.circular(99),
+                    border: Border.all(
+                      color: _hot
+                          ? AppColors.ice.withValues(alpha: 0.55)
+                          : Colors.white.withValues(alpha: 0.09),
+                      width: 0.9,
+                    ),
+                  ),
             child: Row(
               mainAxisSize: MainAxisSize.min,
               children: [
@@ -163,8 +184,9 @@ class SortMenu<T> extends StatelessWidget {
         height: 34,
         padding: const EdgeInsets.symmetric(horizontal: 12),
         decoration: BoxDecoration(
-          color: Colors.white.withValues(alpha: 0.08),
+          color: Colors.black.withValues(alpha: 0.25),
           borderRadius: BorderRadius.circular(99),
+          border: Border.all(color: Colors.white.withValues(alpha: 0.1)),
         ),
         child: Row(
           mainAxisSize: MainAxisSize.min,
@@ -234,16 +256,24 @@ class PageHeader extends StatelessWidget {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Text(
+              GradientText(
                     title,
                     style: AppText.largeTitle.copyWith(
-                      fontSize: big ? 40 : 32,
-                      letterSpacing: big ? -1.2 : -0.9,
+                      fontSize: big ? 42 : 32,
+                      letterSpacing: big ? -1.3 : -0.9,
                     ),
                   )
                   .animate()
                   .fadeIn(duration: Motion.slow, curve: Motion.emphasized)
                   .moveY(begin: 8, end: 0, curve: Motion.emphasized),
+              const SizedBox(height: Space.x2),
+              const AccentLine(width: 56).animate().scaleX(
+                begin: 0,
+                alignment: Alignment.centerLeft,
+                delay: 120.ms,
+                duration: Motion.page,
+                curve: Motion.emphasized,
+              ),
               if (subtitle != null) ...[
                 const SizedBox(height: Space.x1),
                 Text(
@@ -258,4 +288,28 @@ class PageHeader extends StatelessWidget {
       ],
     );
   }
+}
+
+/// A short glowing stroke of the accent, used under titles and as the
+/// selection marker in lists.
+class AccentLine extends StatelessWidget {
+  const AccentLine({super.key, this.width = 48, this.height = 3});
+  final double width;
+  final double height;
+
+  @override
+  Widget build(BuildContext context) => Container(
+    width: width,
+    height: height,
+    decoration: BoxDecoration(
+      gradient: AppColors.accent,
+      borderRadius: BorderRadius.circular(height),
+      boxShadow: [
+        BoxShadow(
+          color: AppColors.indigo.withValues(alpha: 0.7),
+          blurRadius: 10,
+        ),
+      ],
+    ),
+  );
 }

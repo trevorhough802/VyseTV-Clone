@@ -153,6 +153,7 @@ class MediaDetails {
     this.seasons = const [],
     this.episodes = const [],
     this.recommendations = const [],
+    this.franchise,
   });
 
   final MediaItem item;
@@ -169,6 +170,47 @@ class MediaDetails {
   /// TMDB loads them per season instead.
   final List<Episode> episodes;
   final List<MediaItem> recommendations;
+
+  /// What ties this title to a franchise (TMDB only), resolved lazily into
+  /// a "More from this franchise" row.
+  final FranchiseRef? franchise;
+}
+
+/// Pointers to the franchise a title belongs to: its TMDB collection
+/// (e.g. "Harry Potter Collection") and/or a wider shared universe found
+/// through a franchise keyword or studio (e.g. the MCU).
+class FranchiseRef {
+  const FranchiseRef({
+    this.collectionId,
+    this.collectionName,
+    this.universeName,
+    this.keywordId,
+    this.companyId,
+  });
+
+  final int? collectionId;
+  final String? collectionName;
+  final String? universeName;
+  final int? keywordId;
+  final int? companyId;
+
+  bool get hasUniverse => keywordId != null || companyId != null;
+
+  /// Display name: the universe if there is one, else the collection
+  /// without TMDB's " Collection" suffix.
+  String get name =>
+      universeName ??
+      (collectionName ?? 'this franchise').replaceFirst(
+        RegExp(r'\s+(Collection|Saga|Series)$', caseSensitive: false),
+        '',
+      );
+}
+
+/// The resolved franchise row.
+class Franchise {
+  const Franchise({required this.name, required this.items});
+  final String name;
+  final List<MediaItem> items;
 }
 
 class Person {
