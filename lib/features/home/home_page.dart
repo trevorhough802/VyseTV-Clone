@@ -11,7 +11,9 @@ import '../../metadata/models.dart';
 import '../../widgets/effects.dart';
 import '../../widgets/media_cards.dart';
 import '../history/continue_watching_row.dart';
+import '../library/episode_tracker.dart';
 import '../library/library_store.dart';
+import '../library/new_episodes_row.dart';
 import '../../sync/simkl.dart';
 import '../shell/app_shell.dart';
 import 'hero_carousel.dart';
@@ -75,6 +77,8 @@ class _HomePageState extends ConsumerState<HomePage> {
     ref.invalidate(catalogProvider);
     ref.invalidate(simklPlaybackProvider);
     ref.invalidate(simklLibraryProvider);
+    await ref.read(episodeTrackerProvider).clear().catchError((_) {});
+    ref.invalidate(trackedShowsProvider);
     await ref
         .read(heroItemsProvider.future)
         .catchError((_) => <MediaDetails>[]);
@@ -99,6 +103,7 @@ class _HomePageState extends ConsumerState<HomePage> {
       children: [
         if (!hasTmdb) const _TmdbBanner(),
         const ContinueWatchingRow(),
+        const NewEpisodesRow(),
         if (library.isNotEmpty)
           MediaRow(
             title: 'Up next from your library',

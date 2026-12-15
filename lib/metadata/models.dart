@@ -124,6 +124,30 @@ class Episode {
 
   String get code =>
       'S${season.toString().padLeft(2, '0')}E${episode.toString().padLeft(2, '0')}';
+
+  /// Whether this episode comes after [other] in watch order.
+  bool isAfter(Episode other) =>
+      season != other.season ? season > other.season : episode > other.episode;
+
+  Map<String, dynamic> toJson() => {
+    'season': season,
+    'episode': episode,
+    'title': title,
+    'overview': overview,
+    'stillUrl': stillUrl,
+    'airDate': airDate?.toIso8601String(),
+    'runtime': runtime,
+  };
+
+  factory Episode.fromJson(Map<String, dynamic> j) => Episode(
+    season: j['season'] as int,
+    episode: j['episode'] as int,
+    title: j['title'] as String? ?? 'Episode ${j['episode']}',
+    overview: j['overview'] as String?,
+    stillUrl: j['stillUrl'] as String?,
+    airDate: DateTime.tryParse(j['airDate'] as String? ?? ''),
+    runtime: j['runtime'] as int?,
+  );
 }
 
 class SeasonSummary {
@@ -154,6 +178,8 @@ class MediaDetails {
     this.episodes = const [],
     this.recommendations = const [],
     this.franchise,
+    this.lastAired,
+    this.nextAired,
   });
 
   final MediaItem item;
@@ -174,6 +200,32 @@ class MediaDetails {
   /// What ties this title to a franchise (TMDB only), resolved lazily into
   /// a "More from this franchise" row.
   final FranchiseRef? franchise;
+
+  /// Series only: the newest episode that has aired, and the next one
+  /// scheduled (TMDB's last/next_episode_to_air; derived from the episode
+  /// list for Cinemeta). Used for new-episode tracking.
+  final Episode? lastAired;
+  final Episode? nextAired;
+}
+
+/// The newest aired and next upcoming episode in [episodes], by air date
+/// relative to [now]. Episodes without a date are ignored.
+({Episode? last, Episode? next}) airedBounds(
+  List<Episode> episodes,
+  DateTime now,
+) {
+  Episode? last;
+  Episode? next;
+  for (final e in episodes) {
+    final d = e.airDate;
+    if (d == null) continue;
+    if (!d.isAfter(now)) {
+      if (last == null || e.isAfter(last)) last = e;
+    } else if (next == null || next.isAfter(e)) {
+      next = e;
+    }
+  }
+  return (last: last, next: next);
 }
 
 /// Pointers to the franchise a title belongs to: its TMDB collection
