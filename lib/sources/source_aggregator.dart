@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:dio/dio.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -309,14 +310,24 @@ class SourcesNotifier extends Notifier<SourcesState> {
   ) async {
     final unknown = results
         .where((s) => s.isTorrent && s.cached == null)
-        .map((s) => s.infoHash!)
+        .map((s) => s.infoHash!.toLowerCase())
         .toSet();
     if (unknown.isEmpty) return;
     try {
-      final cached = await torbox.checkCached(unknown);
+      final checked = <String>{};
+      final cached = await torbox.checkCached(unknown, checked: checked);
+      if (checked.length < unknown.length) {
+        diag.warn(
+          'TorBox',
+          'Cache check answered for ${checked.length} of ${unknown.length}',
+        );
+      }
       for (final s in _byKey.values) {
-        if (s.isTorrent && unknown.contains(s.infoHash) && s.cached == null) {
-          s.cached = cached.contains(s.infoHash);
+        // Hashes TorBox couldn't check stay unknown rather than "not cached".
+        if (s.isTorrent &&
+            checked.contains(s.infoHash?.toLowerCase()) &&
+            s.cached == null) {
+          s.cached = cached.contains(s.infoHash!.toLowerCase());
         }
       }
     } catch (e) {
@@ -376,6 +387,12 @@ class StreamResolver {
   final TorboxClient? _torbox;
 
   static final _cache = <String, (DateTime, Future<PlayableStream>)>{};
+
+  @visibleForTesting
+  static int get cacheSize => _cache.length;
+
+  @visibleForTesting
+  static void clearCache() => _cache.clear();
   static const _ttl = Duration(minutes: 45);
 
   static String _key(StreamSource s, StreamRequest r) =>
@@ -389,14 +406,17 @@ class StreamResolver {
 
   Future<PlayableStream> resolve(StreamSource s, StreamRequest r) {
     final key = _key(s, r);
+    final now = DateTime.now();
+    // Drop expired links so the cache doesn't grow for the whole session.
+    _cache.removeWhere((_, v) => now.difference(v.$1) >= _ttl);
     final hit = _cache[key];
-    if (hit != null && DateTime.now().difference(hit.$1) < _ttl) {
-      return hit.$2;
-    }
+    if (hit != null) return hit.$2;
     final future = _resolve(s, r);
-    _cache[key] = (DateTime.now(), future);
+    final entry = (now, future);
+    _cache[key] = entry;
     future.catchError((Object _) {
-      _cache.remove(key);
+      // Only forget this attempt, never a newer one for the same source.
+      if (identical(_cache[key], entry)) _cache.remove(key);
       return PlayableStream(url: '', request: r, source: s);
     });
     return future;

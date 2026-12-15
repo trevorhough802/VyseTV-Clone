@@ -96,6 +96,10 @@ class DiscordPresence {
       return;
     }
     _pending?.cancel();
+    // Pin the timestamps to when the position was read: the send can be
+    // held back a few seconds by the rate limit, and computing them at send
+    // time would make Discord's elapsed timer jump back by that delay.
+    final at = DateTime.now();
     final wait = since < const Duration(seconds: 4)
         ? const Duration(seconds: 4) - since
         : Duration.zero;
@@ -108,6 +112,7 @@ class DiscordPresence {
           position: position,
           duration: duration,
           playing: playing,
+          now: at,
         ),
       );
     });
