@@ -7,6 +7,7 @@ import '../../core/theme.dart';
 import '../../core/updater.dart';
 import '../../metadata/tmdb_client.dart';
 import '../../sources/plugins/plugin_repos.dart';
+import '../../sources/source_prefs.dart';
 import '../../sources/stremio_addons.dart';
 import '../../sources/torbox.dart';
 import '../../sources/torznab.dart';
@@ -19,6 +20,7 @@ import 'diagnostics_section.dart';
 import 'plugins_section.dart';
 import 'settings_widgets.dart';
 import 'simkl_section.dart';
+import 'source_prefs_section.dart';
 import 'torznab_section.dart';
 
 /// One page of Settings: shown in the sidebar on wide screens and as a
@@ -83,15 +85,17 @@ final _categories = <_Category>[
   _Category(
     id: 'streaming',
     title: 'Streaming',
-    blurb: 'TorBox and torrent indexers that turn results into streams.',
+    blurb: 'TorBox, torrent indexers and which sources you prefer.',
     icon: Icons.bolt_rounded,
     tint: const Color(0xFFFF9F0A),
     status: (ref) {
       final tb = ref.watch(settingsProvider).torboxKey.isNotEmpty;
       final ix = ref.watch(torznabProvider).where((i) => i.enabled).length;
+      final rules = ref.watch(sourcePrefsProvider).activeRules;
       return [
         if (tb) 'TorBox',
         if (ix > 0) '$ix indexer${ix == 1 ? '' : 's'}',
+        if (rules > 0) '$rules rule${rules == 1 ? '' : 's'}',
       ].join(' · ');
     },
     build: (context, ref) {
@@ -113,6 +117,14 @@ final _categories = <_Category>[
               helpUrl: 'https://torbox.app/settings',
             ),
           ],
+        ),
+        const SettingsGroup(
+          title: 'Source preferences',
+          footer:
+              'Hidden sources stay one tap away in the Sources panel. The '
+              'same ranking picks the preloaded and Up next source.',
+          padded: false,
+          children: [SourcePrefsSection()],
         ),
         const SettingsGroup(
           title: 'Torrent indexers',

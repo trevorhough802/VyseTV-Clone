@@ -12,6 +12,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../test/app_test.dart' as app;
+import '../test/source_picker_test.dart' as picker;
 
 Future<void> _loadFonts() async {
   Future<void> load(String family, List<String> files) async {
@@ -137,6 +138,10 @@ void main() {
       }
       await tester.tap(find.text('Player').first);
       await shot(tester, '$label-settings-player');
+      if (label == 'desktop') {
+        await tester.tap(find.text('Streaming').first);
+        await shot(tester, '$label-settings-streaming');
+      }
       if (label == 'phone') {
         Navigator.of(tester.element(find.text('Start and buffering').first))
             .pop();
@@ -151,6 +156,19 @@ void main() {
       await shot(tester, '$label-details-rows');
       appRouter.pop();
       await app.settle(tester);
+      await tester.pumpWidget(const SizedBox());
+      await app.settle(tester);
+    });
+  }
+
+  for (final (label, size) in [
+    ('desktop', const Size(1440, 900)),
+    ('phone', const Size(390, 844)),
+  ]) {
+    testWidgets('$label source picker', (tester) async {
+      await picker.openPicker(tester, size: size);
+      await tester.tap(find.text('Show'));
+      await shot(tester, '$label-sources');
       await tester.pumpWidget(const SizedBox());
       await app.settle(tester);
     });

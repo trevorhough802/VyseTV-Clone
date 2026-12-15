@@ -8,6 +8,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../core/theme.dart';
 import '../../sources/models.dart';
 import '../../sources/source_aggregator.dart';
+import '../../sources/source_prefs.dart';
 import '../../sources/torbox.dart';
 import '../../widgets/controls.dart';
 import '../../widgets/effects.dart';
@@ -120,6 +121,9 @@ class _SourcePanelState extends ConsumerState<_SourcePanel> {
   SourceSort _sort = SourceSort.best;
   String? _resolving;
 
+  /// Also list the sources the user's preferences hid.
+  bool _showHidden = false;
+
   // Background preload of the most likely pick.
   late final PlayerWarmup _warmup = ref.read(playerWarmupProvider);
   Timer? _preloadTimer;
@@ -227,13 +231,14 @@ class _SourcePanelState extends ConsumerState<_SourcePanel> {
   Widget build(BuildContext context) {
     ref.listen(sourcesProvider(widget.request), (_, next) => _onSources(next));
     final state = ref.watch(sourcesProvider(widget.request));
-    final visible = _sort.apply(
-      state.sources.where((s) {
-        if (_quality != null && s.quality != _quality) return false;
-        if (_instantOnly && !(s.cached == true || s.url != null)) return false;
-        return true;
-      }).toList(),
-    );
+    bool keep(StreamSource s) {
+      if (_quality != null && s.quality != _quality) return false;
+      if (_instantOnly && !(s.cached == true || s.url != null)) return false;
+      return true;
+    }
+
+    final visible = _sort.apply(state.sources.where(keep).toList());
+    final hidden = state.hidden.where((h) => keep(h.source)).toList();
     final radius = context.isWide
         ? BorderRadius.circular(24)
         : const BorderRadius.vertical(top: Radius.circular(28));
@@ -276,8 +281,9 @@ class _SourcePanelState extends ConsumerState<_SourcePanel> {
                                       ? '${state.sources.length} found · '
                                             '${state.providers.values.where((p) => p.state != ProviderState.loading).length}'
                                             ' of ${state.providers.length} sources answered'
-                                      : '${state.sources.length} streams from '
-                                            '${state.providers.length} sources',
+                                      : '${_plural(state.sources.length, 'stream')} from '
+                                            '${_plural(state.providers.length, 'source')}'
+                                            '${state.hidden.isEmpty ? '' : ' · ${state.hidden.length} hidden'}',
                                   style: AppText.footnote,
                                 ),
                               ),
@@ -365,7 +371,7 @@ class _SourcePanelState extends ConsumerState<_SourcePanel> {
                       (p) => p.kind == SourceKind.plugin,
                     ))
                   _HttpCallout(onOpenSettings: _openSettings),
-                Expanded(child: _body(state, visible)),
+                Expanded(child: _body(state, visible, hidden)),
               ],
             ),
           ),
@@ -380,7 +386,11 @@ class _SourcePanelState extends ConsumerState<_SourcePanel> {
     router.go('/settings');
   }
 
-  Widget _body(SourcesState state, List<StreamSource> visible) {
+  Widget _body(
+    SourcesState state,
+    List<StreamSource> visible,
+    List<HiddenSource> hidden,
+  ) {
     if (state.missingImdb) {
       return const _Message(
         icon: Icons.link_off_rounded,
@@ -400,7 +410,19 @@ class _SourcePanelState extends ConsumerState<_SourcePanel> {
         ),
       );
     }
-    if (visible.isEmpty) {
+    if (visible.isEmpty && (hidden.isEmpty || !_showHidden)) {
+      if (hidden.isNotEmpty && !state.loading) {
+        return _Message(
+          icon: Icons.filter_alt_rounded,
+          text:
+              'All ${hidden.length} sources were hidden by your source '
+              'preferences.',
+          action: TextButton(
+            onPressed: () => setState(() => _showHidden = true),
+            child: const Text('Show them'),
+          ),
+        );
+      }
       return state.loading
           ? ListView(
               padding: const EdgeInsets.all(16),
@@ -417,16 +439,30 @@ class _SourcePanelState extends ConsumerState<_SourcePanel> {
               text: 'No matching sources found.',
             );
     }
+    final best = _sort == SourceSort.best ? state.sources.firstOrNull : null;
+    final shown = _showHidden ? hidden : const <HiddenSource>[];
     return ListView.builder(
       padding: const EdgeInsets.fromLTRB(16, 12, 16, 32),
-      itemCount: visible.length,
+      // Visible sources, then the hidden footer, then (when shown) the
+      // hidden sources themselves.
+      itemCount: visible.length + (hidden.isEmpty ? 0 : 1) + shown.length,
       itemBuilder: (_, i) {
-        final s = visible[i];
+        if (i == visible.length) {
+          return _HiddenFooter(
+            count: hidden.length,
+            showing: _showHidden,
+            onToggle: () => setState(() => _showHidden = !_showHidden),
+          );
+        }
+        final h = i > visible.length ? shown[i - visible.length - 1] : null;
+        final s = h?.source ?? visible[i];
         return _SourceTile(
               key: ValueKey(s.dedupeKey),
               source: s,
               busy: _resolving == s.dedupeKey,
               disabled: _resolving != null,
+              best: identical(s, best),
+              hiddenReason: h?.reason,
               onTap: () => _play(s),
             )
             .animate()
@@ -436,6 +472,8 @@ class _SourcePanelState extends ConsumerState<_SourcePanel> {
     );
   }
 }
+
+String _plural(int n, String word) => '$n $word${n == 1 ? '' : 's'}';
 
 class _ProviderChip extends StatelessWidget {
   const _ProviderChip({required this.name, required this.status});
@@ -494,12 +532,20 @@ class _SourceTile extends StatefulWidget {
     required this.busy,
     required this.disabled,
     required this.onTap,
+    this.best = false,
+    this.hiddenReason,
   });
 
   final StreamSource source;
   final bool busy;
   final bool disabled;
   final VoidCallback onTap;
+
+  /// The top pick under the user's preferences: gets the ice rim.
+  final bool best;
+
+  /// Set when the preferences hid this source and the user asked to see it.
+  final String? hiddenReason;
 
   @override
   State<_SourceTile> createState() => _SourceTileState();
@@ -513,106 +559,194 @@ class _SourceTileState extends State<_SourceTile> {
     final s = widget.source;
     final instant = s.cached == true || s.url != null;
     final meta = [
+      if (widget.hiddenReason != null) 'Hidden: ${widget.hiddenReason}',
       s.provider,
       if (formatBytes(s.sizeBytes).isNotEmpty) formatBytes(s.sizeBytes),
       if (s.seeders != null) '${s.seeders} seeds',
       if (s.isTorrent && s.cached == false) 'not cached',
     ];
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 10),
-      child: AnimatedContainer(
-        duration: const Duration(milliseconds: 180),
-        decoration: BoxDecoration(
-          color: Colors.white.withValues(alpha: _hot ? 0.1 : 0.05),
-          borderRadius: BorderRadius.circular(Radii.card),
-          border: Border.all(
-            color: Colors.white.withValues(alpha: _hot ? 0.16 : 0.06),
-          ),
-        ),
-        child: InkWell(
-          borderRadius: BorderRadius.circular(Radii.card),
-          onTap: widget.disabled ? null : widget.onTap,
-          onHover: (v) => setState(() => _hot = v),
-          onFocusChange: (v) => setState(() => _hot = v),
-          child: Padding(
-            padding: const EdgeInsets.all(12),
-            child: Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                _QualityBadge(quality: s.quality),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        s.description?.isNotEmpty == true
-                            ? s.description!.split('\n').first
-                            : s.title,
-                        maxLines: 2,
-                        overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(
-                          fontWeight: FontWeight.w700,
-                          fontSize: 13.5,
-                        ),
+    final best = widget.best;
+    Widget tile = AnimatedContainer(
+      duration: const Duration(milliseconds: 180),
+      decoration: BoxDecoration(
+        color: Colors.white.withValues(alpha: _hot ? 0.1 : 0.05),
+        borderRadius: BorderRadius.circular(Radii.card),
+        border: best
+            ? null
+            : Border.all(
+                color: Colors.white.withValues(alpha: _hot ? 0.16 : 0.06),
+              ),
+        boxShadow: best
+            ? [
+                BoxShadow(
+                  color: AppColors.ice.withValues(alpha: _hot ? 0.28 : 0.16),
+                  blurRadius: 22,
+                  spreadRadius: -6,
+                ),
+              ]
+            : null,
+      ),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(Radii.card),
+        onTap: widget.disabled ? null : widget.onTap,
+        onHover: (v) => setState(() => _hot = v),
+        onFocusChange: (v) => setState(() => _hot = v),
+        child: Padding(
+          padding: const EdgeInsets.all(12),
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              _QualityBadge(quality: s.quality),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      s.description?.isNotEmpty == true
+                          ? s.description!.split('\n').first
+                          : s.title,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        fontWeight: FontWeight.w700,
+                        fontSize: 13.5,
                       ),
-                      const SizedBox(height: 4),
-                      Text(
-                        meta.join('  ·  '),
-                        style: const TextStyle(
-                          color: AppColors.textDim,
-                          fontSize: 12,
-                        ),
+                    ),
+                    const SizedBox(height: 4),
+                    Text(
+                      meta.join('  ·  '),
+                      style: const TextStyle(
+                        color: AppColors.textDim,
+                        fontSize: 12,
                       ),
-                      if (s.tags.isNotEmpty) ...[
-                        const SizedBox(height: 6),
-                        Wrap(
-                          spacing: 6,
-                          runSpacing: 4,
-                          children: [
-                            for (final tag in s.tags)
-                              Container(
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 7,
-                                  vertical: 2,
-                                ),
-                                decoration: BoxDecoration(
-                                  borderRadius: BorderRadius.circular(6),
-                                  border: Border.all(color: Colors.white24),
-                                ),
-                                child: Text(
-                                  tag,
-                                  style: const TextStyle(fontSize: 10.5),
-                                ),
+                    ),
+                    if (s.tags.isNotEmpty) ...[
+                      const SizedBox(height: 6),
+                      Wrap(
+                        spacing: 6,
+                        runSpacing: 4,
+                        children: [
+                          for (final tag in s.tags)
+                            Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 7,
+                                vertical: 2,
                               ),
-                          ],
-                        ),
-                      ],
+                              decoration: BoxDecoration(
+                                borderRadius: BorderRadius.circular(6),
+                                border: Border.all(color: Colors.white24),
+                              ),
+                              child: Text(
+                                tag,
+                                style: const TextStyle(fontSize: 10.5),
+                              ),
+                            ),
+                        ],
+                      ),
                     ],
-                  ),
+                  ],
                 ),
-                const SizedBox(width: 8),
-                SizedBox(
-                  width: 28,
-                  height: 28,
-                  child: widget.busy
-                      ? const CircularProgressIndicator(strokeWidth: 2.5)
-                      : instant
-                      ? const Icon(Icons.bolt_rounded, color: AppColors.gold)
-                            .animate(onPlay: (c) => c.repeat(reverse: true))
-                            .scaleXY(begin: 0.9, end: 1.1, duration: 900.ms)
-                      : const Icon(
-                          Icons.cloud_download_outlined,
-                          color: AppColors.textDim,
-                        ),
-                ),
-              ],
-            ),
+              ),
+              const SizedBox(width: 8),
+              SizedBox(
+                width: 28,
+                height: 28,
+                child: widget.busy
+                    ? const CircularProgressIndicator(strokeWidth: 2.5)
+                    : instant
+                    ? const Icon(Icons.bolt_rounded, color: AppColors.gold)
+                          .animate(onPlay: (c) => c.repeat(reverse: true))
+                          .scaleXY(begin: 0.9, end: 1.1, duration: 900.ms)
+                    : const Icon(
+                        Icons.cloud_download_outlined,
+                        color: AppColors.textDim,
+                      ),
+              ),
+            ],
           ),
         ),
       ),
     );
+    if (best) {
+      tile = Stack(
+        children: [
+          tile,
+          Positioned.fill(
+            child: IgnorePointer(
+              child: CustomPaint(
+                painter: RimPainter(
+                  radius: Radii.card,
+                  gradient: AppColors.focusRim,
+                  width: 1.2,
+                  opacity: _hot ? 1 : 0.75,
+                ),
+              ),
+            ),
+          ),
+          Positioned(
+            right: 12,
+            bottom: 8,
+            child: IgnorePointer(
+              child: Text(
+                'BEST MATCH',
+                style: AppText.footnote.copyWith(
+                  color: AppColors.ice,
+                  fontSize: 9.5,
+                  fontWeight: FontWeight.w700,
+                  letterSpacing: 1.2,
+                ),
+              ),
+            ),
+          ),
+        ],
+      );
+    }
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 10),
+      child: Semantics(
+        label: best ? 'Best match' : null,
+        child: Opacity(
+          opacity: widget.hiddenReason != null ? 0.62 : 1,
+          child: tile,
+        ),
+      ),
+    );
   }
+}
+
+/// "12 hidden by your preferences · Show" under the list.
+class _HiddenFooter extends StatelessWidget {
+  const _HiddenFooter({
+    required this.count,
+    required this.showing,
+    required this.onToggle,
+  });
+  final int count;
+  final bool showing;
+  final VoidCallback onToggle;
+
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.fromLTRB(4, 4, 4, 14),
+    child: Row(
+      children: [
+        const Icon(
+          Icons.filter_alt_rounded,
+          size: 16,
+          color: AppColors.textFaint,
+        ),
+        const SizedBox(width: 8),
+        Expanded(
+          child: Text(
+            '$count hidden by your preferences',
+            style: AppText.footnote,
+          ),
+        ),
+        TextButton(onPressed: onToggle, child: Text(showing ? 'Hide' : 'Show')),
+      ],
+    ),
+  );
 }
 
 class _QualityBadge extends StatelessWidget {

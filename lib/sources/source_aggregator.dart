@@ -12,6 +12,7 @@ import 'stremio_addons.dart';
 import 'torbox.dart';
 import 'torznab.dart';
 import 'plugins/js_plugin_runner.dart';
+import 'source_prefs.dart';
 import '../core/diagnostics.dart';
 
 enum ProviderState { loading, done, failed }
@@ -40,10 +41,14 @@ class SourcesState {
     this.sources = const [],
     this.providers = const {},
     this.missingImdb = false,
+    this.hidden = const [],
   });
 
-  /// Ranked best first.
+  /// Ranked best first, after the user's source preferences.
   final List<StreamSource> sources;
+
+  /// Sources the preferences hid (CAM, too big, excluded words...).
+  final List<HiddenSource> hidden;
   final Map<String, ProviderStatus> providers;
 
   /// No IMDb id, so addons and TorBox can't be queried.
@@ -70,6 +75,8 @@ class SourcesNotifier extends Notifier<SourcesState> {
   @override
   SourcesState build() {
     ref.onDispose(() => _disposed = true);
+    // Re-rank cached results right away when the preferences change.
+    ref.listen(sourcePrefsProvider, (_, _) => _emit());
     // Keep results for a few minutes so reopening the picker (or coming
     // back from the player) is instant instead of searching again.
     final link = ref.keepAlive();
@@ -202,6 +209,14 @@ class SourcesNotifier extends Notifier<SourcesState> {
       'Sources',
       'All sources answered in ${elapsed(all)}: ${_byKey.length} streams',
     );
+    if (_disposed) return;
+    final hidden = state.hidden;
+    if (hidden.isNotEmpty) {
+      diag.log(
+        'Sources',
+        'Preferences hid ${hidden.length}: ${describeHidden(hidden)}',
+      );
+    }
   }
 
   static String _describe(Object err) {
@@ -311,9 +326,13 @@ class SourcesNotifier extends Notifier<SourcesState> {
 
   void _emit() {
     if (_disposed) return;
-    final ranked = _byKey.values.toList()
-      ..sort((a, b) => b.score.compareTo(a.score));
-    state = SourcesState(sources: ranked, providers: Map.of(_status));
+    final ranked = rankSources(_byKey.values, ref.read(sourcePrefsProvider));
+    state = SourcesState(
+      sources: ranked.visible,
+      hidden: ranked.hidden,
+      providers: Map.of(_status),
+      missingImdb: state.missingImdb,
+    );
   }
 }
 
