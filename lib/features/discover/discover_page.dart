@@ -32,8 +32,10 @@ const browseKinds = [
 
 /// Paged, sortable poster grid shared by Discover and genre pages.
 class BrowseController extends ChangeNotifier {
-  BrowseController(this._ref);
-  final WidgetRef _ref;
+  BrowseController(this._source);
+
+  /// Reads the current metadata source (it can change in Settings).
+  final MetadataProvider Function() _source;
 
   MediaType type = MediaType.movie;
   BrowseFilter filter = browseKinds.first;
@@ -46,8 +48,14 @@ class BrowseController extends ChangeNotifier {
   bool done = false;
   Object? error;
   int _gen = 0;
+  bool _disposed = false;
+
+  /// Whether [loadMore] has anything left to do: not busy, not at the end,
+  /// and not stopped on a failed page (that waits for [retry]).
+  bool get canLoadMore => !loading && !done && error == null && !_disposed;
 
   void reset() {
+    if (_disposed) return;
     _gen++;
     _raw.clear();
     items = const [];
@@ -59,18 +67,39 @@ class BrowseController extends ChangeNotifier {
     loadMore();
   }
 
+  /// Shows [e] as the page's error (for failures before the first page,
+  /// such as a genre lookup).
+  void fail(Object e) {
+    if (_disposed) return;
+    _gen++;
+    _raw.clear();
+    items = const [];
+    loading = false;
+    error = e;
+    notifyListeners();
+  }
+
+  /// Tries the failed page again.
+  void retry() {
+    if (_disposed) return;
+    error = null;
+    loadMore();
+  }
+
   Future<void> loadMore() async {
-    if (loading || done) return;
+    // A failed page is not retried on every scroll tick: that hammered the
+    // server while offline. The footer's Try again calls [retry].
+    if (!canLoadMore) return;
     final gen = _gen;
     loading = true;
     notifyListeners();
     try {
-      final p = _ref.read(metadataProvider);
+      final p = _source();
       final next = _page + 1;
       final res = filter.genre != null
           ? await p.byGenre(type, filter.genre!, page: next, sort: sort)
           : await p.catalog(type, filter.kind!, page: next);
-      if (gen != _gen) return;
+      if (gen != _gen || _disposed) return;
       final seen = _raw.map((e) => e.key).toSet();
       _raw.addAll(res.where((e) => seen.add(e.key)));
       // Genre lists come sorted from the server; catalogs sort locally.
@@ -78,17 +107,80 @@ class BrowseController extends ChangeNotifier {
       _page = next;
       done = res.isEmpty || next >= 25;
     } catch (e) {
-      if (gen != _gen) return;
+      if (gen != _gen || _disposed) return;
       error = e;
     }
     loading = false;
     notifyListeners();
   }
+
+  @override
+  void dispose() {
+    // A page still loading when the user leaves must not notify a disposed
+    // notifier (that throws in debug builds).
+    _disposed = true;
+    super.dispose();
+  }
+}
+
+/// Keeps loading pages while the grid is shorter than the viewport, so wide
+/// windows that show the whole first page still get the next one (with no
+/// scroll there was nothing to trigger it).
+void fillViewport(ScrollController scroll, BrowseController c) {
+  WidgetsBinding.instance.addPostFrameCallback((_) {
+    if (!scroll.hasClients || !c.canLoadMore || c.items.isEmpty) return;
+    if (scroll.position.extentAfter < 900) c.loadMore();
+  });
+}
+
+/// The end of a browse grid: a spinner while the next page loads, or a
+/// retry row when it failed.
+class BrowseFooter extends StatelessWidget {
+  const BrowseFooter({super.key, required this.controller, this.bottom = 120});
+  final BrowseController controller;
+  final double bottom;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = controller;
+    Widget child = const SizedBox.shrink();
+    if (c.items.isNotEmpty && c.loading) {
+      child = const CircularProgressIndicator();
+    } else if (c.items.isNotEmpty && c.error != null) {
+      child = Column(
+        key: const ValueKey('browse-more-error'),
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Text(
+            "Couldn't load more titles.",
+            style: AppText.callout.copyWith(color: AppColors.textDim),
+          ),
+          const SizedBox(height: 6),
+          TextButton.icon(
+            onPressed: c.retry,
+            icon: const Icon(Icons.refresh_rounded),
+            label: const Text('Try again'),
+          ),
+        ],
+      );
+    }
+    return SliverToBoxAdapter(
+      child: Padding(
+        padding: EdgeInsets.only(top: 16, bottom: bottom),
+        child: Center(
+          child: AnimatedSwitcher(duration: Motion.fast, child: child),
+        ),
+      ),
+    );
+  }
 }
 
 class BrowseGrid extends StatelessWidget {
-  const BrowseGrid({super.key, required this.controller});
+  const BrowseGrid({super.key, required this.controller, this.onRetry});
   final BrowseController controller;
+
+  /// What Try again does on a full-page error; defaults to a reload.
+  final VoidCallback? onRetry;
 
   @override
   Widget build(BuildContext context) {
@@ -112,7 +204,7 @@ class BrowseGrid extends StatelessWidget {
     if (c.items.isEmpty && c.error != null) {
       return SliverFillRemaining(
         hasScrollBody: false,
-        child: ErrorView(error: c.error!, onRetry: c.reset),
+        child: ErrorView(error: c.error!, onRetry: onRetry ?? c.reset),
       );
     }
     if (c.items.isEmpty && c.done) {
@@ -139,7 +231,7 @@ class DiscoverPage extends ConsumerStatefulWidget {
 
 class _DiscoverPageState extends ConsumerState<DiscoverPage> {
   final _scroll = ScrollController();
-  late final _c = BrowseController(ref);
+  late final _c = BrowseController(() => ref.read(metadataProvider));
 
   @override
   void initState() {
@@ -147,6 +239,7 @@ class _DiscoverPageState extends ConsumerState<DiscoverPage> {
     _scroll.addListener(() {
       if (_scroll.position.extentAfter < 900) _c.loadMore();
     });
+    _c.addListener(() => fillViewport(_scroll, _c));
     WidgetsBinding.instance.addPostFrameCallback((_) => _c.reset());
   }
 
@@ -272,16 +365,7 @@ class _DiscoverPageState extends ConsumerState<DiscoverPage> {
           ),
           const SliverToBoxAdapter(child: SizedBox(height: 16)),
           BrowseGrid(controller: _c),
-          SliverToBoxAdapter(
-            child: Padding(
-              padding: const EdgeInsets.only(top: 16, bottom: 120),
-              child: Center(
-                child: _c.loading && _c.items.isNotEmpty
-                    ? const CircularProgressIndicator()
-                    : const SizedBox.shrink(),
-              ),
-            ),
-          ),
+          BrowseFooter(controller: _c),
         ],
       ),
     );
@@ -300,7 +384,8 @@ class GenrePage extends ConsumerStatefulWidget {
 
 class _GenrePageState extends ConsumerState<GenrePage> {
   final _scroll = ScrollController();
-  late final _c = BrowseController(ref)..type = widget.type;
+  late final _c = BrowseController(() => ref.read(metadataProvider))
+    ..type = widget.type;
 
   @override
   void initState() {
@@ -308,14 +393,26 @@ class _GenrePageState extends ConsumerState<GenrePage> {
     _scroll.addListener(() {
       if (_scroll.position.extentAfter < 900) _c.loadMore();
     });
+    _c.addListener(() => fillViewport(_scroll, _c));
     WidgetsBinding.instance.addPostFrameCallback((_) => _load());
   }
 
+  int _lookup = 0;
+
   Future<void> _load() async {
-    final g = await ref.read(
-      genreByNameProvider((type: _c.type, name: widget.name)).future,
-    );
-    if (!mounted) return;
+    // Quick Movies/Series flips race: only the latest lookup may apply.
+    final token = ++_lookup;
+    final Genre g;
+    try {
+      g = await ref.read(
+        genreByNameProvider((type: _c.type, name: widget.name)).future,
+      );
+    } catch (e) {
+      // Previously the page stayed blank forever when the lookup failed.
+      if (mounted && token == _lookup) _c.fail(e);
+      return;
+    }
+    if (!mounted || token != _lookup) return;
     _c.filter = BrowseFilter.genre(g);
     if (_scroll.hasClients) _scroll.jumpTo(0);
     _c.reset();
@@ -386,17 +483,8 @@ class _GenrePageState extends ConsumerState<GenrePage> {
                     ),
                   ),
                 ),
-                BrowseGrid(controller: _c),
-                SliverToBoxAdapter(
-                  child: Padding(
-                    padding: const EdgeInsets.only(top: 16, bottom: 80),
-                    child: Center(
-                      child: _c.loading && _c.items.isNotEmpty
-                          ? const CircularProgressIndicator()
-                          : const SizedBox.shrink(),
-                    ),
-                  ),
-                ),
+                BrowseGrid(controller: _c, onRetry: _load),
+                BrowseFooter(controller: _c, bottom: 80),
               ],
             ),
           ),
@@ -464,29 +552,80 @@ class TypeToggle extends StatelessWidget {
                 for (final t in MediaType.values)
                   SizedBox(
                     width: w,
-                    child: GestureDetector(
-                      behavior: HitTestBehavior.opaque,
+                    child: _ToggleOption(
+                      label: t == MediaType.movie ? 'Movies' : 'Series',
+                      selected: t == value,
                       onTap: () => onChanged(t),
-                      child: MouseRegion(
-                        cursor: SystemMouseCursors.click,
-                        child: Center(
-                          child: Text(
-                            t == MediaType.movie ? 'Movies' : 'Series',
-                            style: AppText.callout.copyWith(
-                              fontSize: 13,
-                              fontWeight: FontWeight.w600,
-                              color: t == value
-                                  ? Colors.black
-                                  : AppColors.textDim,
-                            ),
-                          ),
-                        ),
-                      ),
                     ),
                   ),
               ],
             ),
           ],
+        ),
+      ),
+    );
+  }
+}
+
+/// One side of [TypeToggle]: tappable, keyboard / D-pad focusable with an
+/// ice rim when focused, and announced as a selected button.
+class _ToggleOption extends StatefulWidget {
+  const _ToggleOption({
+    required this.label,
+    required this.selected,
+    required this.onTap,
+  });
+  final String label;
+  final bool selected;
+  final VoidCallback onTap;
+
+  @override
+  State<_ToggleOption> createState() => _ToggleOptionState();
+}
+
+class _ToggleOptionState extends State<_ToggleOption> {
+  bool _focused = false;
+
+  @override
+  Widget build(BuildContext context) {
+    return MergeSemantics(
+      child: Semantics(
+        button: true,
+        selected: widget.selected,
+        inMutuallyExclusiveGroup: true,
+        child: FocusableActionDetector(
+          mouseCursor: SystemMouseCursors.click,
+          onShowFocusHighlight: (v) => setState(() => _focused = v),
+          actions: {
+            ActivateIntent: CallbackAction<ActivateIntent>(
+              onInvoke: (_) => widget.onTap(),
+            ),
+          },
+          child: GestureDetector(
+            behavior: HitTestBehavior.opaque,
+            onTap: widget.onTap,
+            child: AnimatedContainer(
+              duration: Motion.fast,
+              decoration: BoxDecoration(
+                borderRadius: BorderRadius.circular(99),
+                border: Border.all(
+                  color: _focused
+                      ? AppColors.ice.withValues(alpha: 0.8)
+                      : Colors.transparent,
+                  width: 1.4,
+                ),
+              ),
+              alignment: Alignment.center,
+              child: Text(
+                widget.label,
+                style: AppText.callout.copyWith(
+                  fontSize: 13,
+                  fontWeight: FontWeight.w600,
+                  color: widget.selected ? Colors.black : AppColors.textDim,
+                ),
+              ),
+            ),
+          ),
         ),
       ),
     );
