@@ -96,7 +96,7 @@ class _UpdateBannerState extends ConsumerState<UpdateBanner> {
                         children: [
                           Text(switch (s.phase) {
                             UpdatePhase.downloading =>
-                              'Downloading update ${(s.progress * 100).round()}%',
+                              'Downloading update ${progressPercent(s.progress)}%',
                             UpdatePhase.installing => 'Installing update…',
                             UpdatePhase.failed => 'Update failed',
                             _ => 'Update available',
@@ -110,13 +110,20 @@ class _UpdateBannerState extends ConsumerState<UpdateBanner> {
                                     ? null
                                     : s.progress,
                                 minHeight: 4,
+                                semanticsLabel: 'Update progress',
+                                semanticsValue:
+                                    s.phase == UpdatePhase.installing
+                                    ? 'Installing'
+                                    : '${progressPercent(s.progress)}%',
                               ),
                             )
                           else
                             Text(
                               failed
-                                  ? 'Will try again next launch.'
+                                  ? (s.error ?? 'Something went wrong.')
                                   : 'Build ${info!.build} is ready to install.',
+                              maxLines: 2,
+                              overflow: TextOverflow.ellipsis,
                               style: const TextStyle(
                                 color: AppColors.textDim,
                                 fontSize: 12,
@@ -125,11 +132,11 @@ class _UpdateBannerState extends ConsumerState<UpdateBanner> {
                         ],
                       ),
                     ),
-                    if (offer)
+                    if (offer || failed)
                       TextButton(
                         onPressed: () =>
                             ref.read(updaterProvider.notifier).install(info),
-                        child: const Text('Update'),
+                        child: Text(failed ? 'Retry' : 'Update'),
                       ),
                     if (!busy)
                       IconButton(

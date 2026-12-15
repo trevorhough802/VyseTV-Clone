@@ -78,10 +78,7 @@ enum SourceSort {
       case SourceSort.best:
         break; // aggregator order
       case SourceSort.quality:
-        out.sort((a, b) {
-          final q = b.quality.rank.compareTo(a.quality.rank);
-          return q != 0 ? q : (b.sizeBytes ?? 0).compareTo(a.sizeBytes ?? 0);
-        });
+        out.sort(_byQuality);
       case SourceSort.size:
         out.sort((a, b) => (b.sizeBytes ?? 0).compareTo(a.sizeBytes ?? 0));
       case SourceSort.smallest:
@@ -89,11 +86,26 @@ enum SourceSort {
           (a, b) => (a.sizeBytes ?? 1 << 52).compareTo(b.sizeBytes ?? 1 << 52),
         );
       case SourceSort.seeders:
-        out.sort((a, b) => (b.seeders ?? -1).compareTo(a.seeders ?? -1));
+        out.sort((a, b) {
+          final s = (b.seeders ?? -1).compareTo(a.seeders ?? -1);
+          return s != 0 ? s : _byQuality(a, b);
+        });
       case SourceSort.provider:
-        out.sort((a, b) => a.provider.compareTo(b.provider));
+        // Case-insensitive ("comet" next to "Comet"), and each provider's
+        // best sources first instead of in arrival order.
+        out.sort((a, b) {
+          final p = a.provider.toLowerCase().compareTo(
+            b.provider.toLowerCase(),
+          );
+          return p != 0 ? p : _byQuality(a, b);
+        });
     }
     return out;
+  }
+
+  static int _byQuality(StreamSource a, StreamSource b) {
+    final q = b.quality.rank.compareTo(a.quality.rank);
+    return q != 0 ? q : (b.sizeBytes ?? 0).compareTo(a.sizeBytes ?? 0);
   }
 }
 
