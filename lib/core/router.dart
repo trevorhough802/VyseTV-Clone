@@ -112,7 +112,10 @@ final appRouter = GoRouter(
       parentNavigatorKey: rootNavigatorKey,
       pageBuilder: (_, s) => _zoomPage(
         s,
-        ProfilePickerPage(launch: s.uri.queryParameters['launch'] == '1'),
+        ProfilePickerPage(
+          launch: s.uri.queryParameters['launch'] == '1',
+          manage: s.uri.queryParameters['manage'] == '1',
+        ),
       ),
     ),
     GoRoute(

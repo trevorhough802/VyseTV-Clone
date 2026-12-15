@@ -3,7 +3,9 @@ import 'package:flutter_animate/flutter_animate.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../core/settings.dart';
 import '../../core/theme.dart';
+import '../../metadata/metadata_provider.dart' show compareTitles;
 import '../../metadata/models.dart';
 import '../../widgets/controls.dart';
 import '../../widgets/effects.dart';
@@ -48,10 +50,7 @@ class _LibraryPageState extends ConsumerState<LibraryPage> {
       case _Sort.oldestAdded:
         entries.setAll(0, entries.reversed.toList());
       case _Sort.title:
-        entries.sort(
-          (a, b) =>
-              a.item.title.toLowerCase().compareTo(b.item.title.toLowerCase()),
-        );
+        entries.sort((a, b) => compareTitles(a.item, b.item));
       case _Sort.newest:
         entries.sort((a, b) => (b.item.year ?? 0).compareTo(a.item.year ?? 0));
       case _Sort.oldest:
@@ -134,42 +133,83 @@ class _LibraryPageState extends ConsumerState<LibraryPage> {
         else if (entries.isEmpty)
           SliverFillRemaining(
             hasScrollBody: false,
-            child: Center(
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  const Icon(
-                        Icons.video_library_outlined,
-                        size: 52,
-                        color: AppColors.textFaint,
-                      )
-                      .animate(onPlay: (c) => c.repeat(reverse: true))
-                      .scaleXY(
-                        begin: 0.95,
-                        end: 1.05,
-                        duration: 1600.ms,
-                        curve: Curves.easeInOut,
-                      ),
-                  const SizedBox(height: 16),
-                  const Text(
-                    'Your library is empty.\nSave movies and shows to find them here.',
-                    textAlign: TextAlign.center,
-                    style: TextStyle(color: AppColors.textDim, height: 1.5),
-                  ),
-                  const SizedBox(height: 16),
-                  GlowButton(
-                    label: 'Discover something',
-                    icon: Icons.explore_rounded,
-                    onPressed: () => context.go('/discover'),
-                  ),
-                ],
-              ).animate().fadeIn(duration: 500.ms),
+            child: _EmptyLibrary(
+              // Saved titles exist, just none of this type.
+              filteredType: all.isEmpty ? null : _type,
+              onShowAll: () => setState(() => _type = null),
             ),
           )
         else
           PosterGrid(items: [for (final e in entries) e.item]),
         const SliverToBoxAdapter(child: SizedBox(height: 120)),
       ],
+    );
+  }
+}
+
+/// The empty Library, or an empty Movies / Series filter of a library
+/// that has other things saved.
+class _EmptyLibrary extends ConsumerWidget {
+  const _EmptyLibrary({required this.filteredType, required this.onShowAll});
+
+  final MediaType? filteredType;
+  final VoidCallback onShowAll;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final still = ref.watch(settingsProvider.select((s) => s.reduceMotion));
+    final filtered = filteredType != null;
+    final kind = filteredType == MediaType.movie ? 'movies' : 'series';
+    Widget icon = Icon(
+      filtered
+          ? (filteredType == MediaType.movie
+                ? Icons.movie_outlined
+                : Icons.tv_rounded)
+          : Icons.video_library_outlined,
+      size: 52,
+      color: AppColors.textFaint,
+    );
+    if (!still) {
+      icon = icon
+          .animate(onPlay: (c) => c.repeat(reverse: true))
+          .scaleXY(
+            begin: 0.95,
+            end: 1.05,
+            duration: 1600.ms,
+            curve: Curves.easeInOut,
+          );
+    }
+    return Center(
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: Space.x6),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            ExcludeSemantics(child: icon),
+            const SizedBox(height: 16),
+            Text(
+              filtered
+                  ? 'No $kind saved yet.\nEverything else you saved is under All.'
+                  : 'Your library is empty.\nSave movies and shows to find them here.',
+              textAlign: TextAlign.center,
+              style: const TextStyle(color: AppColors.textDim, height: 1.5),
+            ),
+            const SizedBox(height: 16),
+            if (filtered)
+              GlowButton(
+                label: 'Show all',
+                icon: Icons.grid_view_rounded,
+                onPressed: onShowAll,
+              )
+            else
+              GlowButton(
+                label: 'Discover something',
+                icon: Icons.explore_rounded,
+                onPressed: () => context.go('/discover'),
+              ),
+          ],
+        ),
+      ).animate().fadeIn(duration: 500.ms),
     );
   }
 }

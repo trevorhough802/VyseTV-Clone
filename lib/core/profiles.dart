@@ -7,9 +7,9 @@ import 'package:material_ui/material_ui.dart';
 import 'settings.dart';
 
 /// One person who watches on this device. Each profile has its own
-/// Library, watch history / Continue watching, Simkl account, trailer sound
-/// and preferred audio and subtitle languages. Addons, plugins, TorBox,
-/// Torznab and the rest of Settings are shared.
+/// Library, watch history / Continue watching, recent searches, Simkl
+/// account, trailer sound and preferred audio and subtitle languages.
+/// Addons, plugins, TorBox, Torznab and the rest of Settings are shared.
 @immutable
 class Profile {
   const Profile({
@@ -126,6 +126,7 @@ class ProfilesNotifier extends Notifier<ProfilesState> {
     'trailerSound',
     'player.audioLang',
     'player.subLang',
+    'recentSearches',
   ];
 
   /// Sembast stores that belong to a profile.
