@@ -15,6 +15,7 @@ import '../discover/discover_page.dart';
 import '../history/history_store.dart';
 import '../library/library_store.dart';
 import '../sources/source_picker.dart';
+import 'season_pick.dart';
 import 'trailer_dialog.dart';
 
 /// A title's page, laid out like a cinema poster you can step into: the
@@ -677,15 +678,18 @@ class _Episodes extends ConsumerStatefulWidget {
 }
 
 class _EpisodesState extends ConsumerState<_Episodes> {
-  late int _season = widget.details.seasons.first.number;
+  /// The season the user tapped; until then, follow their progress.
+  int? _picked;
 
   @override
   Widget build(BuildContext context) {
     final d = widget.details;
-    final preloaded = d.episodes.where((e) => e.season == _season).toList();
+    final history = ref.watch(historyProvider).value ?? const [];
+    final season = _picked ?? initialSeason(d, history);
+    final preloaded = d.episodes.where((e) => e.season == season).toList();
     final async = preloaded.isNotEmpty
         ? AsyncValue.data(preloaded)
-        : ref.watch(seasonProvider((id: d.item.id, season: _season)));
+        : ref.watch(seasonProvider((id: d.item.id, season: season)));
     final w = context.isCompact ? 260.0 : 320.0;
 
     return Padding(
@@ -716,8 +720,8 @@ class _EpisodesState extends ConsumerState<_Episodes> {
                 return Center(
                   child: Pill(
                     label: s.name,
-                    selected: s.number == _season,
-                    onTap: () => setState(() => _season = s.number),
+                    selected: s.number == season,
+                    onTap: () => setState(() => _picked = s.number),
                   ),
                 );
               },
@@ -728,8 +732,11 @@ class _EpisodesState extends ConsumerState<_Episodes> {
             switchInCurve: Motion.emphasized,
             child: async.when(
               data: (eps) => Rail(
-                key: ValueKey(_season),
+                key: ValueKey(season),
                 height: w * 9 / 16 + 120,
+                // Open the shelf on the episode to watch next.
+                initialScrollOffset:
+                    resumeEpisodeIndex(d.item, eps, history) * (w + Space.x4),
                 itemCount: eps.length,
                 itemBuilder: (_, i) =>
                     _EpisodeCard(episode: eps[i], show: d.item, width: w)
@@ -761,7 +768,12 @@ class _EpisodesState extends ConsumerState<_Episodes> {
                   ],
                 ),
               ),
-              error: (e, _) => ErrorView(error: e),
+              error: (e, _) => ErrorView(
+                error: e,
+                onRetry: () => ref.invalidate(
+                  seasonProvider((id: d.item.id, season: season)),
+                ),
+              ),
             ),
           ),
         ],
@@ -814,142 +826,156 @@ class _EpisodeCardState extends ConsumerState<_EpisodeCard> {
         'Airs ${e.airDate!.month}/${e.airDate!.day}/${e.airDate!.year}',
     ].join('  ·  ');
 
+    final state = progress == null
+        ? null
+        : progress.watched
+        ? 'watched'
+        : '${(progress.fraction * 100).round()}% watched';
     return SizedBox(
       width: widget.width,
-      child: FocusableActionDetector(
-        mouseCursor: SystemMouseCursors.click,
-        onShowHoverHighlight: (v) => setState(() => _hot = v),
-        onShowFocusHighlight: (v) => setState(() => _hot = v),
-        actions: {
-          ActivateIntent: CallbackAction<ActivateIntent>(
-            onInvoke: (_) => _play(),
-          ),
-        },
-        child: GestureDetector(
-          onTap: _play,
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              AnimatedScale(
-                scale: _hot ? 1.035 : 1,
-                duration: Motion.base,
-                curve: Motion.emphasized,
-                child: AnimatedContainer(
+      child: Semantics(
+        button: true,
+        label: [
+          'Episode ${e.episode}, ${e.title}',
+          if (!aired && e.airDate != null) 'not aired yet',
+          ?state,
+        ].join(', '),
+        excludeSemantics: true,
+        child: FocusableActionDetector(
+          mouseCursor: SystemMouseCursors.click,
+          onShowHoverHighlight: (v) => setState(() => _hot = v),
+          onShowFocusHighlight: (v) => setState(() => _hot = v),
+          actions: {
+            ActivateIntent: CallbackAction<ActivateIntent>(
+              onInvoke: (_) => _play(),
+            ),
+          },
+          child: GestureDetector(
+            onTap: _play,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                AnimatedScale(
+                  scale: _hot ? 1.035 : 1,
                   duration: Motion.base,
-                  decoration: ShapeDecoration(
-                    shape: RoundedSuperellipseBorder(borderRadius: radius),
-                    shadows: [
-                      BoxShadow(
-                        color: Colors.black.withValues(
-                          alpha: _hot ? 0.55 : 0.3,
+                  curve: Motion.emphasized,
+                  child: AnimatedContainer(
+                    duration: Motion.base,
+                    decoration: ShapeDecoration(
+                      shape: RoundedSuperellipseBorder(borderRadius: radius),
+                      shadows: [
+                        BoxShadow(
+                          color: Colors.black.withValues(
+                            alpha: _hot ? 0.55 : 0.3,
+                          ),
+                          blurRadius: _hot ? 30 : 12,
+                          offset: Offset(0, _hot ? 14 : 6),
                         ),
-                        blurRadius: _hot ? 30 : 12,
-                        offset: Offset(0, _hot ? 14 : 6),
-                      ),
-                    ],
-                  ),
-                  child: ClipRSuperellipse(
-                    borderRadius: radius,
-                    child: AspectRatio(
-                      aspectRatio: 16 / 9,
-                      child: Stack(
-                        fit: StackFit.expand,
-                        children: [
-                          NetImage(e.stillUrl ?? widget.show.backdropUrl),
-                          AnimatedOpacity(
-                            opacity: _hot ? 1 : 0,
-                            duration: Motion.base,
-                            child: const ColoredBox(
-                              color: Color(0x59000000),
-                              child: Center(
-                                child: Icon(
-                                  Icons.play_circle_fill_rounded,
-                                  size: 52,
-                                  color: Colors.white,
-                                ),
-                              ),
-                            ),
-                          ),
-                          if (progress != null && !progress.watched)
-                            Positioned(
-                              left: Space.x3,
-                              right: Space.x3,
-                              bottom: Space.x3,
-                              child: ClipRRect(
-                                borderRadius: BorderRadius.circular(2),
-                                child: LinearProgressIndicator(
-                                  value: progress.fraction,
-                                  minHeight: 4,
-                                  backgroundColor: Colors.white24,
-                                  valueColor: const AlwaysStoppedAnimation(
-                                    Colors.white,
+                      ],
+                    ),
+                    child: ClipRSuperellipse(
+                      borderRadius: radius,
+                      child: AspectRatio(
+                        aspectRatio: 16 / 9,
+                        child: Stack(
+                          fit: StackFit.expand,
+                          children: [
+                            NetImage(e.stillUrl ?? widget.show.backdropUrl),
+                            AnimatedOpacity(
+                              opacity: _hot ? 1 : 0,
+                              duration: Motion.base,
+                              child: const ColoredBox(
+                                color: Color(0x59000000),
+                                child: Center(
+                                  child: Icon(
+                                    Icons.play_circle_fill_rounded,
+                                    size: 52,
+                                    color: Colors.white,
                                   ),
                                 ),
                               ),
                             ),
-                          if (progress != null && progress.watched)
-                            Positioned(
-                              top: Space.x2,
-                              right: Space.x2,
-                              child: Container(
-                                padding: const EdgeInsets.all(3),
-                                decoration: const BoxDecoration(
-                                  color: Colors.white,
-                                  shape: BoxShape.circle,
-                                ),
-                                child: const Icon(
-                                  Icons.check_rounded,
-                                  size: 14,
-                                  color: Colors.black,
-                                ),
-                              ),
-                            ),
-                          IgnorePointer(
-                            child: DecoratedBox(
-                              decoration: ShapeDecoration(
-                                shape: RoundedSuperellipseBorder(
-                                  borderRadius: radius,
-                                  side: BorderSide(
-                                    color: Colors.white.withValues(
-                                      alpha: _hot ? 0.24 : 0.08,
+                            if (progress != null && !progress.watched)
+                              Positioned(
+                                left: Space.x3,
+                                right: Space.x3,
+                                bottom: Space.x3,
+                                child: ClipRRect(
+                                  borderRadius: BorderRadius.circular(2),
+                                  child: LinearProgressIndicator(
+                                    value: progress.fraction,
+                                    minHeight: 4,
+                                    backgroundColor: Colors.white24,
+                                    valueColor: const AlwaysStoppedAnimation(
+                                      Colors.white,
                                     ),
-                                    width: 0.8,
+                                  ),
+                                ),
+                              ),
+                            if (progress != null && progress.watched)
+                              Positioned(
+                                top: Space.x2,
+                                right: Space.x2,
+                                child: Container(
+                                  padding: const EdgeInsets.all(3),
+                                  decoration: const BoxDecoration(
+                                    color: Colors.white,
+                                    shape: BoxShape.circle,
+                                  ),
+                                  child: const Icon(
+                                    Icons.check_rounded,
+                                    size: 14,
+                                    color: Colors.black,
+                                  ),
+                                ),
+                              ),
+                            IgnorePointer(
+                              child: DecoratedBox(
+                                decoration: ShapeDecoration(
+                                  shape: RoundedSuperellipseBorder(
+                                    borderRadius: radius,
+                                    side: BorderSide(
+                                      color: Colors.white.withValues(
+                                        alpha: _hot ? 0.24 : 0.08,
+                                      ),
+                                      width: 0.8,
+                                    ),
                                   ),
                                 ),
                               ),
                             ),
-                          ),
-                        ],
+                          ],
+                        ),
                       ),
                     ),
                   ),
                 ),
-              ),
-              const SizedBox(height: Space.x3),
-              Text(
-                sub,
-                style: AppText.eyebrow.copyWith(
-                  letterSpacing: 0.6,
-                  color: AppColors.textDim,
+                const SizedBox(height: Space.x3),
+                Text(
+                  sub,
+                  style: AppText.eyebrow.copyWith(
+                    letterSpacing: 0.6,
+                    color: AppColors.textDim,
+                  ),
                 ),
-              ),
-              const SizedBox(height: 2),
-              Text(
-                e.title,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: AppText.headline,
-              ),
-              if (e.overview != null) ...[
                 const SizedBox(height: 2),
                 Text(
-                  e.overview!,
-                  maxLines: 2,
+                  e.title,
+                  maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  style: AppText.subhead,
+                  style: AppText.headline,
                 ),
+                if (e.overview != null) ...[
+                  const SizedBox(height: 2),
+                  Text(
+                    e.overview!,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: AppText.subhead,
+                  ),
+                ],
               ],
-            ],
+            ),
           ),
         ),
       ),
