@@ -3,6 +3,7 @@ import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 import 'package:sembast/sembast_io.dart';
 
+import '../../core/profiles.dart';
 import '../../metadata/models.dart';
 import '../../sync/simkl.dart';
 
@@ -25,10 +26,11 @@ class LibraryEntry {
 
 /// Saved movies and shows, keyed by [MediaItem.key].
 class LibraryStore {
-  LibraryStore(this._db);
+  LibraryStore(this._db, [String profileId = Profile.defaultId])
+    : _store = stringMapStoreFactory.store(profileScoped('library', profileId));
 
   final Database _db;
-  final _store = stringMapStoreFactory.store('library');
+  final StoreRef<String, Map<String, Object?>> _store;
 
   Stream<List<LibraryEntry>> watchAll() => _store
       .query(finder: Finder(sortOrders: [SortOrder('addedAt', false)]))
@@ -59,7 +61,10 @@ class LibraryStore {
 }
 
 final libraryStoreProvider = Provider<LibraryStore>(
-  (ref) => LibraryStore(ref.watch(databaseProvider)),
+  (ref) => LibraryStore(
+    ref.watch(databaseProvider),
+    ref.watch(currentProfileIdProvider),
+  ),
 );
 
 /// The library saved on this device.

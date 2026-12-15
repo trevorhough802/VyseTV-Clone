@@ -5,12 +5,14 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../core/profiles.dart';
 import '../../core/settings.dart';
 import '../../core/theme.dart';
 import '../../sync/simkl.dart';
 import '../../widgets/controls.dart';
 import '../../widgets/effects.dart';
 import '../../widgets/update_banner.dart';
+import '../profiles/profile_picker_page.dart';
 import '../search/search_page.dart';
 
 /// Branch indexes, matching the router's order.
@@ -82,6 +84,20 @@ class _AppShellState extends ConsumerState<AppShell> {
 
   void _go(int i) =>
       widget.shell.goBranch(i, initialLocation: i == widget.shell.currentIndex);
+
+  @override
+  void initState() {
+    super.initState();
+    // With more than one profile, ask who's watching once per launch.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      if (ref.read(profileChosenProvider)) return;
+      ref.read(profileChosenProvider.notifier).set();
+      if (ref.read(profilesProvider).hasMany) {
+        context.push('/profiles?launch=1');
+      }
+    });
+  }
 
   @override
   void didUpdateWidget(AppShell old) {
@@ -176,7 +192,13 @@ class _AppShellState extends ConsumerState<AppShell> {
               ),
           ],
         ),
-        bottomNavigationBar: wide ? null : _TabBar(index: index, onTap: _go),
+        bottomNavigationBar: wide
+            ? null
+            : _TabBar(
+                index: index,
+                onTap: _go,
+                onProfiles: () => context.push('/profiles'),
+              ),
       ),
     );
   }
@@ -348,7 +370,7 @@ class _Toolbar extends StatelessWidget {
                         tooltip: 'Settings',
                         onTap: () => onTap(Tabs.settings),
                       ),
-                      const _Account(),
+                      const _ProfileChip(),
                       const SizedBox(width: 6),
                     ],
                   ),
@@ -737,34 +759,80 @@ class _RoundButtonState extends State<_RoundButton> {
   );
 }
 
-/// Simkl account chip: shown when connected.
-class _Account extends ConsumerWidget {
-  const _Account();
+/// The current profile's avatar. Opens "Who's watching?" to switch or
+/// manage profiles; a small dot shows when the profile syncs with Simkl.
+class _ProfileChip extends ConsumerStatefulWidget {
+  const _ProfileChip();
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final s = ref.watch(simklProvider);
-    if (s == null) return const SizedBox.shrink();
-    final name = s.user ?? 'Simkl';
+  ConsumerState<_ProfileChip> createState() => _ProfileChipState();
+}
+
+class _ProfileChipState extends ConsumerState<_ProfileChip> {
+  bool _hot = false;
+
+  void _open() => context.push('/profiles');
+
+  @override
+  Widget build(BuildContext context) {
+    final profile = ref.watch(currentProfileProvider);
+    final simkl = ref.watch(simklProvider);
+    final tip = simkl == null
+        ? 'Profile: ${profile.name}'
+        : 'Profile: ${profile.name} \u00b7 synced with Simkl as '
+              '${simkl.user ?? 'Simkl'}';
     return Padding(
       padding: const EdgeInsets.only(left: Space.x2),
       child: Tooltip(
-        message: 'Synced with Simkl as $name',
-        child: Container(
-          width: 42,
-          height: 42,
-          alignment: Alignment.center,
-          decoration: const BoxDecoration(
-            shape: BoxShape.circle,
-            gradient: LinearGradient(
-              begin: Alignment.topLeft,
-              end: Alignment.bottomRight,
-              colors: [Color(0xFF5E5CE6), Color(0xFF0A84FF)],
+        message: tip,
+        waitDuration: const Duration(milliseconds: 500),
+        child: Semantics(
+          button: true,
+          label: 'Switch profile, current ${profile.name}',
+          excludeSemantics: true,
+          child: FocusableActionDetector(
+            mouseCursor: SystemMouseCursors.click,
+            onShowHoverHighlight: (v) => setState(() => _hot = v),
+            onShowFocusHighlight: (v) => setState(() => _hot = v),
+            actions: {
+              ActivateIntent: CallbackAction<ActivateIntent>(
+                onInvoke: (_) => _open(),
+              ),
+            },
+            child: GestureDetector(
+              onTap: _open,
+              child: AnimatedScale(
+                scale: _hot ? 1.06 : 1,
+                duration: Motion.fast,
+                child: Stack(
+                  clipBehavior: Clip.none,
+                  children: [
+                    ProfileAvatar(
+                      profile: profile,
+                      size: 42,
+                      glow: _hot ? 0.8 : 0,
+                    ),
+                    if (simkl != null)
+                      Positioned(
+                        right: -1,
+                        bottom: -1,
+                        child: Container(
+                          width: 13,
+                          height: 13,
+                          decoration: BoxDecoration(
+                            shape: BoxShape.circle,
+                            color: AppColors.green,
+                            border: Border.all(
+                              color: AppColors.background,
+                              width: 2,
+                            ),
+                          ),
+                        ),
+                      ),
+                  ],
+                ),
+              ),
             ),
-          ),
-          child: Text(
-            name.characters.first.toUpperCase(),
-            style: AppText.headline.copyWith(fontWeight: FontWeight.w700),
           ),
         ),
       ),
@@ -818,9 +886,17 @@ class _TabFadeState extends State<_TabFade>
 
 /// Floating glass tab bar for phones.
 class _TabBar extends StatelessWidget {
-  const _TabBar({required this.index, required this.onTap});
+  const _TabBar({
+    required this.index,
+    required this.onTap,
+    required this.onProfiles,
+  });
   final int index;
   final ValueChanged<int> onTap;
+
+  /// Long-pressing Settings opens "Who's watching?", like holding the
+  /// profile tab in other TV apps.
+  final VoidCallback onProfiles;
 
   static const _dests = [_home, _discover, _search, _library, _settings];
 
@@ -884,9 +960,18 @@ class _TabBar extends StatelessWidget {
                             excludeSemantics: true,
                             label: d.label,
                             onTap: () => onTap(d.index),
+                            onLongPress: d.index == Tabs.settings
+                                ? onProfiles
+                                : null,
+                            hint: d.index == Tabs.settings
+                                ? 'Long press to switch profile'
+                                : null,
                             child: GestureDetector(
                               behavior: HitTestBehavior.opaque,
                               onTap: () => onTap(d.index),
+                              onLongPress: d.index == Tabs.settings
+                                  ? onProfiles
+                                  : null,
                               child: Column(
                                 mainAxisAlignment: MainAxisAlignment.center,
                                 children: [
