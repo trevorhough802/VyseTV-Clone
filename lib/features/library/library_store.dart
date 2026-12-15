@@ -35,17 +35,20 @@ class LibraryStore {
   Stream<List<LibraryEntry>> watchAll() => _store
       .query(finder: Finder(sortOrders: [SortOrder('addedAt', false)]))
       .onSnapshots(_db)
-      .map(
-        (snaps) => [
-          for (final s in snaps)
-            LibraryEntry(
-              MediaItem.fromJson(
-                (s.value['item'] as Map).cast<String, dynamic>(),
-              ),
-              DateTime.fromMillisecondsSinceEpoch(s.value['addedAt'] as int),
-            ),
-        ],
+      .map((snaps) => [for (final s in snaps) ?_parse(s.value)]);
+
+  /// Skips a record that can't be read instead of failing the whole
+  /// Library (and every "saved" badge) on one bad entry.
+  static LibraryEntry? _parse(Map<String, Object?> v) {
+    try {
+      return LibraryEntry(
+        MediaItem.fromJson((v['item'] as Map).cast<String, dynamic>()),
+        DateTime.fromMillisecondsSinceEpoch((v['addedAt'] as num).toInt()),
       );
+    } catch (_) {
+      return null;
+    }
+  }
 
   Future<void> add(MediaItem item) => _store.record(item.key).put(_db, {
     'item': item.toJson(),
