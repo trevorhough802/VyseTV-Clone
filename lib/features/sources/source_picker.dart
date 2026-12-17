@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/services.dart';
 import 'package:flutter_animate/flutter_animate.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -152,13 +153,23 @@ class _SourcePanelState extends ConsumerState<_SourcePanel> {
     if (_autoPlay) {
       // Give slower providers a moment, then take the best so far.
       _autoTimer = Timer(const Duration(seconds: 12), _autoPick);
+      // Any key means the user is choosing too: D-pad and keyboard users
+      // browse the list with arrows, and up next must not start playing
+      // under them while they do.
+      HardwareKeyboard.instance.addHandler(_onKey);
     }
+  }
+
+  bool _onKey(KeyEvent event) {
+    if (event is KeyDownEvent) _cancelAuto();
+    return false;
   }
 
   @override
   void dispose() {
     _preloadTimer?.cancel();
     _autoTimer?.cancel();
+    HardwareKeyboard.instance.removeHandler(_onKey);
     _warmup.dropPreparedSoon();
     super.dispose();
   }
@@ -311,6 +322,7 @@ class _SourcePanelState extends ConsumerState<_SourcePanel> {
                           onChanged: (s) => setState(() => _sort = s),
                         ),
                       IconButton(
+                        tooltip: 'Close sources',
                         onPressed: () => Navigator.of(context).pop(),
                         icon: const Icon(Icons.close_rounded),
                       ),
@@ -392,6 +404,13 @@ class _SourcePanelState extends ConsumerState<_SourcePanel> {
     );
   }
 
+  bool get _filtered => _quality != null || _instantOnly;
+
+  void _clearFilters() => setState(() {
+    _quality = null;
+    _instantOnly = false;
+  });
+
   void _openSettings() {
     final router = GoRouter.of(context);
     Navigator.of(context).pop();
@@ -423,6 +442,19 @@ class _SourcePanelState extends ConsumerState<_SourcePanel> {
       );
     }
     if (visible.isEmpty && (hidden.isEmpty || !_showHidden)) {
+      // The quick filters emptied the list: clearing them is the fix,
+      // whatever the source preferences hide on top.
+      final total = state.sources.length + state.hidden.length;
+      if (_filtered && total > 0) {
+        return _Message(
+          icon: Icons.filter_alt_off_rounded,
+          text: 'None of the ${_plural(total, 'stream')} match these filters.',
+          action: TextButton(
+            onPressed: _clearFilters,
+            child: const Text('Clear filters'),
+          ),
+        );
+      }
       if (hidden.isNotEmpty && !state.loading) {
         return _Message(
           icon: Icons.filter_alt_rounded,
@@ -664,16 +696,23 @@ class _SourceTileState extends State<_SourceTile> {
               SizedBox(
                 width: 28,
                 height: 28,
-                child: widget.busy
-                    ? const CircularProgressIndicator(strokeWidth: 2.5)
-                    : instant
-                    ? const Icon(Icons.bolt_rounded, color: AppColors.gold)
-                          .animate(onPlay: (c) => c.repeat(reverse: true))
-                          .scaleXY(begin: 0.9, end: 1.1, duration: 900.ms)
-                    : const Icon(
-                        Icons.cloud_download_outlined,
-                        color: AppColors.textDim,
-                      ),
+                child: Semantics(
+                  label: widget.busy
+                      ? 'Opening'
+                      : instant
+                      ? 'Plays instantly'
+                      : 'Needs download',
+                  child: widget.busy
+                      ? const CircularProgressIndicator(strokeWidth: 2.5)
+                      : instant
+                      ? const Icon(Icons.bolt_rounded, color: AppColors.gold)
+                            .animate(onPlay: (c) => c.repeat(reverse: true))
+                            .scaleXY(begin: 0.9, end: 1.1, duration: 900.ms)
+                      : const Icon(
+                          Icons.cloud_download_outlined,
+                          color: AppColors.textDim,
+                        ),
+                ),
               ),
             ],
           ),

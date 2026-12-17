@@ -4,6 +4,7 @@ import 'package:cinevora/metadata/models.dart';
 import 'package:cinevora/sources/models.dart';
 import 'package:cinevora/sources/source_aggregator.dart';
 import 'package:cinevora/sources/source_prefs.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
@@ -68,6 +69,7 @@ const movie = MediaItem(
 Future<void> openPicker(
   WidgetTester tester, {
   Size size = const Size(1440, 900),
+  bool autoPlay = false,
 }) async {
   await app.pumpApp(
     tester,
@@ -77,7 +79,11 @@ Future<void> openPicker(
   appRouter.go('/home');
   await app.settle(tester);
   final context = tester.element(find.byType(Scaffold).first);
-  showSourcePicker(context, const StreamRequest(item: movie));
+  showSourcePicker(
+    context,
+    const StreamRequest(item: movie),
+    autoPlay: autoPlay,
+  );
   await app.settle(tester);
 }
 
@@ -116,6 +122,50 @@ void main() {
     expect(y('Movie 1080p WEB-DL HDR'), lessThan(y('Movie 2160p DV Remux')));
     expect(y('Movie 2160p DV Remux'), lessThan(y('Movie 720p WEB')));
 
+    await tester.pumpWidget(const SizedBox());
+    await app.settle(tester);
+  });
+
+  testWidgets('filters that match nothing offer to clear them', (tester) async {
+    await openPicker(tester);
+    // The only 4K stream is hidden by the phone size limit.
+    await tester.tap(find.text('4K'));
+    await app.settle(tester);
+    expect(find.text('None of the 4 streams match these filters.'), findsOne);
+
+    await tester.tap(find.text('Clear filters'));
+    await app.settle(tester);
+    expect(find.text('Movie 1080p WEB-DL HDR'), findsOneWidget);
+
+    await tester.pumpWidget(const SizedBox());
+    await app.settle(tester);
+  });
+
+  testWidgets('a key press cancels up next auto-play', (tester) async {
+    await openPicker(tester, autoPlay: true);
+    expect(find.text('Up next: playing the best instant source'), findsOne);
+
+    await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+    await tester.pump();
+    expect(find.text('Up next: playing the best instant source'), findsNothing);
+
+    // The 12 second auto-pick timer must be gone too.
+    await tester.pump(const Duration(seconds: 13));
+    expect(find.text('Sources'), findsOneWidget);
+    expect(find.textContaining('Could not open'), findsNothing);
+
+    await tester.pumpWidget(const SizedBox());
+    await app.settle(tester);
+  });
+
+  testWidgets('close button has a tooltip', (tester) async {
+    await openPicker(tester);
+    expect(
+      find.byWidgetPredicate(
+        (w) => w is Tooltip && w.message == 'Close sources',
+      ),
+      findsOneWidget,
+    );
     await tester.pumpWidget(const SizedBox());
     await app.settle(tester);
   });

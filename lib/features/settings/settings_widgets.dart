@@ -323,6 +323,24 @@ class SettingsNote extends StatelessWidget {
 }
 
 /// "⋯" menu for row actions, so rows stay compact on phones.
+/// Confirms a removal with an Undo action, so a mis-tap in a row menu
+/// never silently throws away an addon, repository or indexer.
+void showRemovedSnack(
+  BuildContext context,
+  String name, {
+  required VoidCallback onUndo,
+}) {
+  final messenger = ScaffoldMessenger.of(context);
+  messenger
+    ..hideCurrentSnackBar()
+    ..showSnackBar(
+      SnackBar(
+        content: Text('Removed $name'),
+        action: SnackBarAction(label: 'Undo', onPressed: onUndo),
+      ),
+    );
+}
+
 class RowMenu extends StatelessWidget {
   const RowMenu({super.key, required this.actions});
   final List<(String, IconData, VoidCallback)> actions;

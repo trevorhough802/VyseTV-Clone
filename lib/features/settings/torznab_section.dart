@@ -88,16 +88,28 @@ class _TorznabSectionState extends ConsumerState<TorznabSection> {
             trailing: Row(
               mainAxisSize: MainAxisSize.min,
               children: [
-                Switch(
-                  value: ix.enabled,
-                  onChanged: (v) => n.setEnabled(ix, v),
+                Semantics(
+                  label: 'Search ${ix.name}',
+                  child: Switch(
+                    value: ix.enabled,
+                    onChanged: (v) => n.setEnabled(ix, v),
+                  ),
                 ),
                 RowMenu(
                   actions: [
                     (
                       'Remove',
                       Icons.delete_outline_rounded,
-                      () => n.remove(ix),
+                      () {
+                        final at = n.remove(ix);
+                        if (at >= 0) {
+                          showRemovedSnack(
+                            context,
+                            ix.name,
+                            onUndo: () => n.restore(ix, at),
+                          );
+                        }
+                      },
                     ),
                   ],
                 ),
