@@ -64,6 +64,45 @@ String? assetFor(String os, Iterable<String> names, {bool installed = true}) {
 
 enum UpdatePhase { idle, checking, upToDate, downloading, installing, failed }
 
+/// A short, readable reason for an update failure, instead of a raw
+/// DioException dump.
+String describeUpdateError(Object e) {
+  if (e is DioException) {
+    final code = e.response?.statusCode;
+    if (code == 403 || code == 429) {
+      return 'GitHub is limiting update checks right now. Try again later.';
+    }
+    if (code == 404) return 'No release was found.';
+    if (code != null && code >= 500) {
+      return 'GitHub had a problem ($code). Try again later.';
+    }
+    switch (e.type) {
+      case DioExceptionType.connectionTimeout:
+      case DioExceptionType.sendTimeout:
+        return 'Could not reach GitHub. Check your connection.';
+      case DioExceptionType.receiveTimeout:
+        return 'The download stalled. Check your connection and try again.';
+      case DioExceptionType.connectionError:
+        return 'You appear to be offline.';
+      case DioExceptionType.cancel:
+        return 'The update was cancelled.';
+      default:
+        break;
+    }
+    if (code != null) return 'Update server error ($code).';
+  }
+  if (e is FileSystemException) {
+    return 'Could not save the update: ${e.osError?.message ?? e.message}';
+  }
+  if (e is SocketException) return 'You appear to be offline.';
+  final text = '$e'.replaceFirst(RegExp(r'^\w*Exception:\s*'), '');
+  return text.isEmpty ? 'Unknown error' : text;
+}
+
+/// Whole-percent progress, so the UI rebuilds at most ~100 times per
+/// download instead of once per network chunk.
+int progressPercent(double p) => (p.clamp(0.0, 1.0) * 100).floor();
+
 class UpdateState {
   const UpdateState({
     this.phase = UpdatePhase.idle,
@@ -105,6 +144,9 @@ class UpdaterNotifier extends Notifier<UpdateState> {
   final _dio = Dio(
     BaseOptions(
       connectTimeout: const Duration(seconds: 15),
+      // Fails a stalled download instead of hanging on "Downloading 37%"
+      // forever (this is the gap between chunks, not the total time).
+      receiveTimeout: const Duration(seconds: 30),
       headers: {'Accept': 'application/vnd.github+json'},
     ),
   );
@@ -129,8 +171,16 @@ class UpdaterNotifier extends Notifier<UpdateState> {
     return File('$dir\\unins000.exe').existsSync();
   }
 
-  /// Returns the newer release, or null when up to date.
+  bool get _busy =>
+      state.phase == UpdatePhase.checking ||
+      state.phase == UpdatePhase.downloading ||
+      state.phase == UpdatePhase.installing;
+
+  /// Returns the newer release, or null when up to date. A check while
+  /// another check or an install is running is ignored and returns the
+  /// release already known.
   Future<UpdateInfo?> check() async {
+    if (_busy) return state.info;
     state = state.copyWith(phase: UpdatePhase.checking);
     try {
       final current = await _currentBuild();
@@ -169,7 +219,10 @@ class UpdaterNotifier extends Notifier<UpdateState> {
       );
       return info;
     } catch (e) {
-      state = state.copyWith(phase: UpdatePhase.failed, error: '$e');
+      state = state.copyWith(
+        phase: UpdatePhase.failed,
+        error: describeUpdateError(e),
+      );
       return null;
     }
   }
@@ -188,10 +241,17 @@ class UpdaterNotifier extends Notifier<UpdateState> {
       await launchUrl(Uri.parse(info.pageUrl));
       return;
     }
+    // A second tap (or the launch auto-install racing a manual one) would
+    // download into the same folder that the first one is writing.
+    if (state.phase == UpdatePhase.downloading ||
+        state.phase == UpdatePhase.installing) {
+      return;
+    }
+    Directory? dir;
     try {
       state = state.copyWith(phase: UpdatePhase.downloading, progress: 0);
       final tmp = await getTemporaryDirectory();
-      final dir = Directory('${tmp.path}/cinevora-update-${info.build}');
+      dir = Directory('${tmp.path}/cinevora-update-${info.build}');
       if (dir.existsSync()) dir.deleteSync(recursive: true);
       dir.createSync(recursive: true);
       final file = '${dir.path}/${info.assetName}';
@@ -200,18 +260,23 @@ class UpdaterNotifier extends Notifier<UpdateState> {
         file,
         onReceiveProgress: (got, total) {
           final t = total > 0 ? total : (info.size ?? 0);
-          if (t > 0) {
-            state = state.copyWith(
-              phase: UpdatePhase.downloading,
-              progress: got / t,
-            );
-          }
+          if (t <= 0) return;
+          final p = got / t;
+          if (progressPercent(p) == progressPercent(state.progress)) return;
+          state = state.copyWith(phase: UpdatePhase.downloading, progress: p);
         },
       );
       state = state.copyWith(phase: UpdatePhase.installing, progress: 1);
       await _apply(file, dir.path);
     } catch (e) {
-      state = state.copyWith(phase: UpdatePhase.failed, error: '$e');
+      state = state.copyWith(
+        phase: UpdatePhase.failed,
+        error: describeUpdateError(e),
+      );
+      // Don't leave a half-downloaded installer in the temp folder.
+      try {
+        if (dir != null && dir.existsSync()) dir.deleteSync(recursive: true);
+      } catch (_) {}
     }
   }
 
