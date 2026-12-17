@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter_animate/flutter_animate.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../core/profiles.dart';
 import '../../core/settings.dart';
 import '../../core/theme.dart';
 import '../../metadata/metadata_provider.dart';
@@ -17,18 +18,27 @@ import '../../widgets/media_cards.dart';
 /// The text being searched, shared by the toolbar field and this page.
 class SearchQueryNotifier extends Notifier<String> {
   @override
-  String build() => '';
+  String build() {
+    // Switching profiles starts with an empty search, so one person's
+    // query isn't left showing for the next.
+    ref.watch(currentProfileIdProvider);
+    return '';
+  }
 
   void set(String v) => state = v;
+
+  /// Recent searches belong to the active profile.
+  String get _recentKey =>
+      profileScoped('recentSearches', ref.read(currentProfileIdProvider));
 
   /// Adds a finished query to recent searches.
   void remember(String q) {
     q = q.trim();
     if (q.isEmpty) return;
     final prefs = ref.read(sharedPrefsProvider);
-    final recent = prefs.getStringList('recentSearches') ?? const [];
+    final recent = prefs.getStringList(_recentKey) ?? const [];
     prefs.setStringList(
-      'recentSearches',
+      _recentKey,
       [q, ...recent.where((e) => e != q)].take(10).toList(),
     );
   }
@@ -36,15 +46,15 @@ class SearchQueryNotifier extends Notifier<String> {
   /// Removes one recent search.
   void forget(String q) {
     final prefs = ref.read(sharedPrefsProvider);
-    final recent = prefs.getStringList('recentSearches') ?? const [];
-    prefs.setStringList('recentSearches', [
+    final recent = prefs.getStringList(_recentKey) ?? const [];
+    prefs.setStringList(_recentKey, [
       for (final e in recent)
         if (e != q) e,
     ]);
   }
 
   /// Clears every recent search.
-  void clearRecent() => ref.read(sharedPrefsProvider).remove('recentSearches');
+  void clearRecent() => ref.read(sharedPrefsProvider).remove(_recentKey);
 }
 
 final searchQueryProvider = NotifierProvider<SearchQueryNotifier, String>(
@@ -67,7 +77,12 @@ class _SearchPageState extends ConsumerState<SearchPage> {
   SortMode _sort = SortMode.popular;
 
   List<String> get _recent =>
-      ref.read(sharedPrefsProvider).getStringList('recentSearches') ?? const [];
+      ref
+          .read(sharedPrefsProvider)
+          .getStringList(
+            profileScoped('recentSearches', ref.read(currentProfileIdProvider)),
+          ) ??
+      const [];
 
   @override
   void initState() {
@@ -117,6 +132,8 @@ class _SearchPageState extends ConsumerState<SearchPage> {
   @override
   Widget build(BuildContext context) {
     ref.listen(searchQueryProvider, (_, v) => _follow(v));
+    // Rebuild with the new profile's recent searches after a switch.
+    ref.watch(currentProfileIdProvider);
     final results = _query.isEmpty ? null : ref.watch(searchProvider(_query));
 
     return CustomScrollView(

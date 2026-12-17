@@ -2,6 +2,7 @@ import 'package:flutter_animate/flutter_animate.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../core/profiles.dart';
 import '../../core/settings.dart';
 import '../../core/theme.dart';
 import '../../core/updater.dart';
@@ -18,6 +19,7 @@ import '../player/player_prefs.dart';
 import 'addons_section.dart';
 import 'diagnostics_section.dart';
 import 'plugins_section.dart';
+import 'profiles_section.dart';
 import 'settings_widgets.dart';
 import 'simkl_section.dart';
 import 'source_prefs_section.dart';
@@ -221,6 +223,25 @@ final _categories = <_Category>[
         ),
       ];
     },
+  ),
+  _Category(
+    id: 'profiles',
+    title: 'Profiles',
+    blurb: 'Who watches on this device, and switching between them.',
+    icon: Icons.people_alt_rounded,
+    tint: const Color(0xFFFF6482),
+    status: (ref) => ref.watch(currentProfileProvider).name,
+    build: (context, ref) => const [
+      SettingsGroup(
+        title: 'On this device',
+        footer:
+            'Each profile has its own Library, Continue watching, recent '
+            'searches, Simkl account, trailer sound and languages. Addons, '
+            'sources and the rest of Settings are shared.',
+        padded: false,
+        children: [ProfilesSection()],
+      ),
+    ],
   ),
   _Category(
     id: 'player',

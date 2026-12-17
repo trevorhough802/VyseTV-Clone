@@ -5,6 +5,8 @@ import 'package:cinevora/features/history/history_store.dart';
 import 'package:cinevora/features/library/library_store.dart';
 import 'package:cinevora/features/player/player_prefs.dart';
 import 'package:cinevora/features/profiles/profile_picker_page.dart';
+import 'package:cinevora/features/search/search_page.dart';
+import 'package:cinevora/features/settings/profiles_section.dart';
 import 'package:cinevora/metadata/models.dart';
 import 'package:cinevora/sync/simkl.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -181,5 +183,57 @@ void main() {
     await settle(tester);
     expect(c.read(profilesProvider).profiles.map((p) => p.name), ['Me', 'Sam']);
     expect(find.text('Sam'), findsOneWidget);
+  });
+
+  test(
+    'recent searches belong to a profile and go when it is deleted',
+    () async {
+      final c = await _container({});
+      final q = c.read(searchQueryProvider.notifier);
+      q.remember('Dune');
+      final n = c.read(profilesProvider.notifier);
+      final kid = n.add('Kid');
+      n.select(kid.id);
+      q.remember('Bluey');
+
+      final prefs = c.read(sharedPrefsProvider);
+      expect(prefs.getStringList('recentSearches'), ['Dune']);
+      expect(prefs.getStringList('recentSearches@${kid.id}'), ['Bluey']);
+
+      c.read(searchQueryProvider.notifier).set('Bluey');
+      n.select(Profile.defaultId);
+      // A switch starts with an empty search box.
+      expect(c.read(searchQueryProvider), '');
+
+      await n.remove(kid.id);
+      expect(prefs.getStringList('recentSearches@${kid.id}'), isNull);
+      expect(prefs.getStringList('recentSearches'), ['Dune']);
+    },
+  );
+
+  testWidgets('Settings → Profiles switches and opens Manage profiles', (
+    tester,
+  ) async {
+    await pumpApp(tester, const Size(1600, 1000));
+    final c = ProviderScope.containerOf(
+      tester.element(find.byType(Scaffold).first),
+    );
+    final sam = c.read(profilesProvider.notifier).add('Sam');
+    appRouter.go('/settings');
+    await settle(tester);
+    await tester.tap(find.text('Profiles').first);
+    await settle(tester);
+    expect(find.byType(ProfilesSection), findsOneWidget);
+    expect(find.text('Watching now'), findsOneWidget);
+
+    await tester.tap(find.byKey(ValueKey('settings-profile-${sam.id}')));
+    await settle(tester);
+    expect(c.read(currentProfileIdProvider), sam.id);
+
+    await tester.tap(find.text('Manage profiles'));
+    await settle(tester);
+    expect(find.byType(ProfilePickerPage), findsOneWidget);
+    // Opens straight into editing.
+    expect(find.text('Done'), findsOneWidget);
   });
 }

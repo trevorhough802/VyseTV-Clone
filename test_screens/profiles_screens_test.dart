@@ -110,5 +110,21 @@ void main() {
       await tester.tap(find.text('Alex'));
       await shot(tester, '$label-profiles-edit');
     });
+
+    testWidgets('$label settings profiles and library filter', (tester) async {
+      await app.pumpApp(tester, size);
+      final c = ProviderScope.containerOf(
+        tester.element(find.byType(Scaffold).first),
+      );
+      final n = c.read(profilesProvider.notifier);
+      n.update(c.read(currentProfileProvider).copyWith(name: 'Trevor'));
+      n.add('Alex', color: 1);
+      n.add('Kids', color: 2, pin: '1234');
+
+      appRouter.go('/settings');
+      await app.settle(tester);
+      await tester.tap(find.text('Profiles').first);
+      await shot(tester, '$label-settings-profiles');
+    });
   }
 }
