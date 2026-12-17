@@ -21,6 +21,7 @@ class Rail extends StatefulWidget {
     this.spacing = Space.x4,
     this.padding,
     this.controller,
+    this.initialScrollOffset = 0,
   });
 
   final String? title;
@@ -35,12 +36,18 @@ class Rail extends StatefulWidget {
   final EdgeInsets? padding;
   final ScrollController? controller;
 
+  /// Where the shelf starts scrolled to when it owns its controller, such
+  /// as the next episode to watch. Clamped to the content once laid out.
+  final double initialScrollOffset;
+
   @override
   State<Rail> createState() => _RailState();
 }
 
 class _RailState extends State<Rail> {
-  late final ScrollController _scroll = widget.controller ?? ScrollController();
+  late final ScrollController _scroll =
+      widget.controller ??
+      ScrollController(initialScrollOffset: widget.initialScrollOffset);
   bool _hover = false;
   bool _canBack = false;
   bool _canForward = false;
@@ -49,7 +56,15 @@ class _RailState extends State<Rail> {
   void initState() {
     super.initState();
     _scroll.addListener(_update);
-    WidgetsBinding.instance.addPostFrameCallback((_) => _update());
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      // A start offset past the end (short shelf, wide window) would
+      // leave the items off screen.
+      if (mounted && _scroll.hasClients) {
+        final p = _scroll.position;
+        if (p.pixels > p.maxScrollExtent) _scroll.jumpTo(p.maxScrollExtent);
+      }
+      _update();
+    });
   }
 
   @override

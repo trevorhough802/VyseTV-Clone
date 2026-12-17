@@ -10,6 +10,7 @@ import 'package:media_kit_video/media_kit_video.dart';
 
 import 'package:url_launcher/url_launcher.dart';
 
+import '../../core/diagnostics.dart';
 import '../../metadata/trailer_playback.dart';
 import '../../metadata/youtube_trailers.dart';
 import '../../widgets/effects.dart';
@@ -64,13 +65,21 @@ class _TrailerDialogState extends ConsumerState<_TrailerDialog> {
   }
 
   Future<void> _load() async {
-    final s = await ref.read(youtubeTrailersProvider).resolveFirst(widget.keys);
-    if (!mounted) return;
-    if (s == null) {
-      setState(() => _failed = true);
-      return;
+    try {
+      final s = await ref
+          .read(youtubeTrailersProvider)
+          .resolveFirst(widget.keys);
+      if (!mounted) return;
+      if (s == null) {
+        setState(() => _failed = true);
+        return;
+      }
+      await openTrailer(_player, s);
+    } catch (e) {
+      // A throw here used to leave a black box with a spinner forever.
+      diag.warn('Trailers', 'Trailer dialog could not play: $e');
+      if (mounted) setState(() => _failed = true);
     }
-    await openTrailer(_player, s);
   }
 
   Future<void> _openOnYouTube() async {
@@ -150,12 +159,14 @@ class _TrailerDialogState extends ConsumerState<_TrailerDialog> {
           'Settings › Diagnostics shows why.',
           style: TextStyle(color: Colors.white60),
         ),
-        const SizedBox(height: 20),
-        FilledButton.icon(
-          onPressed: _openOnYouTube,
-          icon: const Icon(Icons.open_in_new_rounded),
-          label: const Text('Watch on YouTube'),
-        ),
+        if (widget.keys.isNotEmpty) ...[
+          const SizedBox(height: 20),
+          FilledButton.icon(
+            onPressed: _openOnYouTube,
+            icon: const Icon(Icons.open_in_new_rounded),
+            label: const Text('Watch on YouTube'),
+          ),
+        ],
       ],
     ),
   );
