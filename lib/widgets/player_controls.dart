@@ -48,14 +48,34 @@ class _SimplePlayerControlsState extends State<SimplePlayerControls> {
     });
   }
 
+  StreamSubscription<bool>? _playing;
+
   @override
   void initState() {
     super.initState();
     _poke();
+    // Bring the controls back whenever playback stops (paused from the
+    // keyboard, or the trailer ended) so the user is never left staring
+    // at a frozen frame with no visible way to restart it.
+    _listen();
+  }
+
+  void _listen() {
+    _playing?.cancel();
+    _playing = _p.stream.playing.listen((playing) {
+      if (!playing && mounted && !_visible) _poke();
+    });
+  }
+
+  @override
+  void didUpdateWidget(SimplePlayerControls old) {
+    super.didUpdateWidget(old);
+    if (old.player != widget.player) _listen();
   }
 
   @override
   void dispose() {
+    _playing?.cancel();
     _hide?.cancel();
     super.dispose();
   }
@@ -120,7 +140,11 @@ class _SimplePlayerControlsState extends State<SimplePlayerControls> {
                               stream: _p.stream.playing,
                               initialData: _p.state.playing,
                               builder: (_, s) => IconButton(
-                                onPressed: _p.playOrPause,
+                                tooltip: s.data == true ? 'Pause' : 'Play',
+                                onPressed: () {
+                                  _poke();
+                                  _p.playOrPause();
+                                },
                                 icon: Icon(
                                   s.data == true
                                       ? Icons.pause_rounded
@@ -141,6 +165,9 @@ class _SimplePlayerControlsState extends State<SimplePlayerControls> {
                                 ),
                                 child: Slider(
                                   max: max,
+                                  semanticFormatterCallback: (v) =>
+                                      '${formatDuration(Duration(milliseconds: v.round()))}'
+                                      ' of ${formatDuration(dur)}',
                                   value:
                                       (_dragValue ??
                                               pos.inMilliseconds.toDouble())
@@ -164,8 +191,13 @@ class _SimplePlayerControlsState extends State<SimplePlayerControls> {
                               stream: _p.stream.volume,
                               initialData: _p.state.volume,
                               builder: (_, s) => IconButton(
-                                onPressed: () =>
-                                    _p.setVolume((s.data ?? 100) > 0 ? 0 : 100),
+                                tooltip: (s.data ?? 100) > 0
+                                    ? 'Mute'
+                                    : 'Unmute',
+                                onPressed: () {
+                                  _poke();
+                                  _p.setVolume((s.data ?? 100) > 0 ? 0 : 100);
+                                },
                                 icon: Icon(
                                   (s.data ?? 100) > 0
                                       ? Icons.volume_up_rounded

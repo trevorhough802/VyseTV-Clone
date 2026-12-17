@@ -67,14 +67,28 @@ class WatchProgress {
     'updatedAt': updatedAt.millisecondsSinceEpoch,
   };
 
+  /// Like [WatchProgress.fromJson] but returns null for a record that
+  /// can't be read (written by an older build, or half-written when the
+  /// app was killed), so one bad entry can't take down Continue watching
+  /// and every progress bar with it.
+  static WatchProgress? tryParse(Map<String, Object?> j) {
+    try {
+      return WatchProgress.fromJson(j);
+    } catch (_) {
+      return null;
+    }
+  }
+
   factory WatchProgress.fromJson(Map<String, dynamic> j) => WatchProgress(
     item: MediaItem.fromJson((j['item'] as Map).cast<String, dynamic>()),
     season: j['season'] as int?,
     episode: j['episode'] as int?,
     episodeTitle: j['episodeTitle'] as String?,
-    position: Duration(milliseconds: j['position'] as int),
-    duration: Duration(milliseconds: j['duration'] as int),
-    updatedAt: DateTime.fromMillisecondsSinceEpoch(j['updatedAt'] as int),
+    position: Duration(milliseconds: (j['position'] as num).toInt()),
+    duration: Duration(milliseconds: (j['duration'] as num).toInt()),
+    updatedAt: DateTime.fromMillisecondsSinceEpoch(
+      (j['updatedAt'] as num).toInt(),
+    ),
   );
 }
 
@@ -88,7 +102,7 @@ class HistoryStore {
     final v = await _store
         .record(WatchProgress.keyFor(r.item, r.season, r.episode))
         .get(_db);
-    return v == null ? null : WatchProgress.fromJson(v);
+    return v == null ? null : WatchProgress.tryParse(v);
   }
 
   Future<void> save(WatchProgress p) =>
@@ -105,7 +119,7 @@ class HistoryStore {
   Stream<List<WatchProgress>> watchAll() => _store
       .query(finder: Finder(sortOrders: [SortOrder('updatedAt', false)]))
       .onSnapshots(_db)
-      .map((s) => [for (final r in s) WatchProgress.fromJson(r.value)]);
+      .map((s) => [for (final r in s) ?WatchProgress.tryParse(r.value)]);
 }
 
 final historyStoreProvider = Provider<HistoryStore>(

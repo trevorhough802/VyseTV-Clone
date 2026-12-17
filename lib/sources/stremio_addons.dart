@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:dio/dio.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:sembast/sembast_io.dart';
@@ -59,34 +61,42 @@ class AddonManifest {
   /// their own `types`/`idPrefixes`; we fold the stream entry's filters in.
   factory AddonManifest.parse(String transportUrl, Map<String, dynamic> j) {
     final resources = <String>[];
-    var types = (j['types'] as List?)?.cast<String>() ?? const <String>[];
-    var prefixes =
-        (j['idPrefixes'] as List?)?.cast<String>() ?? const <String>[];
+    var types = _strings(j['types']);
+    var prefixes = _strings(j['idPrefixes']);
     for (final r in (j['resources'] as List? ?? const [])) {
       if (r is String) {
         resources.add(r);
       } else if (r is Map && r['name'] is String) {
         resources.add(r['name'] as String);
         if (r['name'] == 'stream') {
-          if (r['types'] is List) types = (r['types'] as List).cast<String>();
-          if (r['idPrefixes'] is List) {
-            prefixes = (r['idPrefixes'] as List).cast<String>();
-          }
+          if (r['types'] is List) types = _strings(r['types']);
+          if (r['idPrefixes'] is List) prefixes = _strings(r['idPrefixes']);
         }
       }
     }
     return AddonManifest(
       transportUrl: transportUrl,
-      id: j['id'] as String? ?? transportUrl,
-      name: j['name'] as String? ?? 'Addon',
-      version: j['version'] as String? ?? '',
-      description: j['description'] as String?,
-      logo: j['logo'] as String?,
+      id: _str(j['id']) ?? transportUrl,
+      name: _str(j['name']) ?? 'Addon',
+      version: _str(j['version']) ?? '',
+      description: _str(j['description']),
+      logo: _str(j['logo']),
       types: types,
       resources: resources,
       idPrefixes: prefixes,
     );
   }
+
+  /// Manifests in the wild carry nulls or numbers in string lists; keep
+  /// only the strings instead of failing the whole install.
+  static List<String> _strings(Object? v) =>
+      v is List ? v.whereType<String>().toList() : const <String>[];
+
+  static String? _str(Object? v) => switch (v) {
+    final String s => s,
+    num() || bool() => '$v',
+    _ => null,
+  };
 
   Map<String, dynamic> toJson() => {
     'transportUrl': transportUrl,
@@ -108,9 +118,9 @@ class AddonManifest {
     version: j['version'] as String? ?? '',
     description: j['description'] as String?,
     logo: j['logo'] as String?,
-    types: (j['types'] as List?)?.cast<String>() ?? const [],
-    resources: (j['resources'] as List?)?.cast<String>() ?? const [],
-    idPrefixes: (j['idPrefixes'] as List?)?.cast<String>() ?? const [],
+    types: _strings(j['types']),
+    resources: _strings(j['resources']),
+    idPrefixes: _strings(j['idPrefixes']),
     enabled: j['enabled'] as bool? ?? true,
   );
 }
@@ -139,10 +149,35 @@ class StremioClient {
     return u;
   }
 
+  /// GETs a JSON object. Many self-hosted addons (Cloudflare workers,
+  /// static hosts, GitHub pages) serve JSON as `text/plain` or
+  /// `application/octet-stream`, which Dio hands back as a String, so
+  /// decode that too instead of failing with a type error.
+  Future<Map<String, dynamic>?> _getJson(String url) async {
+    final res = await _dio.get<Object?>(url);
+    return asJsonObject(res.data);
+  }
+
+  /// Turns a response body into a JSON object, or null when it isn't one.
+  static Map<String, dynamic>? asJsonObject(Object? data) {
+    if (data is Map) return data.cast<String, dynamic>();
+    if (data is List<int>) data = utf8.decode(data, allowMalformed: true);
+    if (data is String) {
+      final t = data.trim();
+      if (!t.startsWith('{')) return null;
+      try {
+        final v = jsonDecode(t);
+        return v is Map ? v.cast<String, dynamic>() : null;
+      } on FormatException {
+        return null;
+      }
+    }
+    return null;
+  }
+
   Future<AddonManifest> fetchManifest(String input) async {
     final base = normalize(input);
-    final res = await _dio.get<Map<String, dynamic>>('$base/manifest.json');
-    final data = res.data;
+    final data = await _getJson('$base/manifest.json');
     if (data == null || data['id'] == null) {
       throw const FormatException('That URL is not a Stremio addon manifest.');
     }
@@ -155,15 +190,18 @@ class StremioClient {
     String type,
     String id,
   ) async {
-    final res = await _dio.get<Map<String, dynamic>>(
+    final data = await _getJson(
       '${addon.transportUrl}/subtitles/$type/${Uri.encodeComponent(id)}.json',
     );
     return [
-      for (final s in (res.data?['subtitles'] as List? ?? const []))
-        if ((s as Map)['url'] is String)
+      for (final s in (data?['subtitles'] as List? ?? const []))
+        if (s is Map && s['url'] is String)
           ExternalSubtitle(
             url: s['url'] as String,
-            language: (s['lang'] ?? s['language'] ?? 'und') as String,
+            language: switch (s['lang'] ?? s['language']) {
+              final String l when l.trim().isNotEmpty => l.trim(),
+              _ => 'und',
+            },
             provider: addon.name,
           ),
     ];
@@ -174,40 +212,72 @@ class StremioClient {
     String type,
     String id,
   ) async {
-    final res = await _dio.get<Map<String, dynamic>>(
+    final data = await _getJson(
       '${addon.transportUrl}/stream/$type/${Uri.encodeComponent(id)}.json',
     );
+    final raw = data?['streams'];
     return [
-      for (final s in (res.data?['streams'] as List? ?? const []))
-        ?parseStream(addon.name, (s as Map).cast<String, dynamic>()),
+      if (raw is List)
+        for (final s in raw)
+          if (s is Map) ?parseStream(addon.name, s.cast<String, dynamic>()),
     ];
   }
 
   /// Converts one Stremio stream object. Returns null for kinds we can't
   /// play (external links, YouTube ids).
+  ///
+  /// Never throws: a single malformed entry (a number where a string is
+  /// expected, an odd behaviorHints shape) is skipped rather than costing
+  /// the user every other stream from that addon.
   static StreamSource? parseStream(String addonName, Map<String, dynamic> s) {
-    final url = s['url'] as String?;
-    final hash = s['infoHash'] as String?;
-    if (url == null && hash == null) return null;
-    final hints = (s['behaviorHints'] as Map?)?.cast<String, dynamic>() ?? {};
-    final proxy = (hints['proxyHeaders'] as Map?)?['request'] as Map?;
-    final name = (s['name'] as String?)?.trim();
-    final title = ((s['title'] ?? s['description']) as String?)?.trim();
+    try {
+      return _parseStream(addonName, s);
+    } catch (_) {
+      return null;
+    }
+  }
+
+  static String? _text(Object? v) => switch (v) {
+    final String s => s,
+    num() => '$v',
+    _ => null,
+  };
+
+  static int? _int(Object? v) => switch (v) {
+    final num n => n.toInt(),
+    final String s => int.tryParse(s.trim()),
+    _ => null,
+  };
+
+  static StreamSource? _parseStream(String addonName, Map<String, dynamic> s) {
+    final url = _text(s['url'])?.trim();
+    final hash = _text(s['infoHash'])?.trim();
+    final hasUrl = url != null && url.isNotEmpty;
+    final hasHash = hash != null && hash.isNotEmpty;
+    if (!hasUrl && !hasHash) return null;
+    final rawHints = s['behaviorHints'];
+    final hints = rawHints is Map
+        ? rawHints.cast<String, dynamic>()
+        : const <String, dynamic>{};
+    final proxyHeaders = hints['proxyHeaders'];
+    final proxy = proxyHeaders is Map ? proxyHeaders['request'] : null;
+    final name = _text(s['name'])?.trim();
+    final title = (_text(s['title']) ?? _text(s['description']))?.trim();
     final text = '${name ?? ''}\n${title ?? ''}';
     return StreamSource(
       provider: addonName,
       title: name?.isNotEmpty == true ? name! : addonName,
       description: title,
-      url: url,
-      infoHash: hash?.toLowerCase(),
-      fileIdx: (s['fileIdx'] as num?)?.toInt(),
-      filename: hints['filename'] as String?,
-      sizeBytes: (hints['videoSize'] as num?)?.toInt() ?? _parseSize(text),
+      url: hasUrl ? url : null,
+      infoHash: hasHash ? hash.toLowerCase() : null,
+      fileIdx: _int(s['fileIdx']),
+      filename: _text(hints['filename']),
+      sizeBytes: _int(hints['videoSize']) ?? _parseSize(text),
       seeders: _parseSeeders(text),
       cached: _parseCached(text),
-      headers: proxy == null
-          ? const {}
-          : proxy.map((k, v) => MapEntry('$k', '$v')),
+      headers: proxy is Map
+          ? proxy.map((k, v) => MapEntry('$k', '$v'))
+          : const {},
     );
   }
 
