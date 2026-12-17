@@ -70,32 +70,58 @@ class TorboxClient {
   }
 
   /// Which of [hashes] are cached on TorBox (instant).
-  Future<Set<String>> checkCached(Iterable<String> hashes) async {
+  ///
+  /// [checked], when given, collects the hashes TorBox actually answered
+  /// for, so callers can tell "not cached" from "couldn't check".
+  Future<Set<String>> checkCached(
+    Iterable<String> hashes, {
+    Set<String>? checked,
+  }) async {
     final list = hashes.map((h) => h.toLowerCase()).toSet().toList();
     final cached = <String>{};
     final chunks = [
       for (var i = 0; i < list.length; i += 90)
         list.sublist(i, (i + 90).clamp(0, list.length)),
     ];
+    // A long list is checked in chunks; one chunk failing (a timeout, a
+    // 429) shouldn't throw away the answers the others got. Only when every
+    // chunk fails is it reported as an error.
+    Object? firstError;
+    StackTrace? firstStack;
+    var failed = 0;
     await Future.wait(
       chunks.map((chunk) async {
-        final res = await _dio.get<dynamic>(
-          '$api/torrents/checkcached',
-          queryParameters: {'hash': chunk.join(','), 'format': 'object'},
-        );
-        final data = _ok(res)['data'];
-        if (data is Map) {
-          cached.addAll(data.keys.map((k) => '$k'.toLowerCase()));
-        } else if (data is List) {
-          for (final e in data) {
-            if (e is Map && e['hash'] != null) {
-              cached.add('${e['hash']}'.toLowerCase());
-            }
-          }
+        try {
+          await _checkChunk(chunk, cached);
+          checked?.addAll(chunk);
+        } catch (e, st) {
+          failed++;
+          firstError ??= e;
+          firstStack ??= st;
         }
       }),
     );
+    if (chunks.isNotEmpty && failed == chunks.length) {
+      Error.throwWithStackTrace(firstError!, firstStack!);
+    }
     return cached;
+  }
+
+  Future<void> _checkChunk(List<String> chunk, Set<String> cached) async {
+    final res = await _dio.get<dynamic>(
+      '$api/torrents/checkcached',
+      queryParameters: {'hash': chunk.join(','), 'format': 'object'},
+    );
+    final data = _ok(res)['data'];
+    if (data is Map) {
+      cached.addAll(data.keys.map((k) => '$k'.toLowerCase()));
+    } else if (data is List) {
+      for (final e in data) {
+        if (e is Map && e['hash'] != null) {
+          cached.add('${e['hash']}'.toLowerCase());
+        }
+      }
+    }
   }
 
   /// Adds the torrent (instant when cached), picks the right file and
@@ -178,7 +204,7 @@ class TorboxClient {
               !nameOf(f).contains('sample'),
         )
         .toList();
-    final pool = videos.isEmpty ? files : videos;
+    final pool = videos.isEmpty ? [...files] : videos;
 
     if (s.filename != null) {
       final want = s.filename!.toLowerCase();
