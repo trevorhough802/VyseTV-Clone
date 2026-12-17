@@ -224,10 +224,23 @@ class TorznabNotifier extends Notifier<List<TorznabIndexer>> {
   }
 
   void add(TorznabIndexer ix) => _save([...state, ix]);
-  void remove(TorznabIndexer ix) => _save([
-    for (final i in state)
-      if (i.url != ix.url) i,
-  ]);
+
+  /// Removes [ix] and returns the position it had (-1 if absent).
+  int remove(TorznabIndexer ix) {
+    final at = state.indexWhere((i) => i.url == ix.url);
+    _save([
+      for (final i in state)
+        if (i.url != ix.url) i,
+    ]);
+    return at;
+  }
+
+  /// Puts back an indexer that [remove] took out, at [index] when possible.
+  void restore(TorznabIndexer ix, int index) {
+    if (state.any((i) => i.url == ix.url)) return;
+    _save([...state]..insert(index.clamp(0, state.length), ix));
+  }
+
   void setEnabled(TorznabIndexer ix, bool v) => _save([
     for (final i in state) i.url == ix.url ? i.copyWith(enabled: v) : i,
   ]);

@@ -30,7 +30,8 @@ class _PluginsSectionState extends ConsumerState<PluginsSection> {
 
   Future<void> _add() async {
     final v = _url.text.trim();
-    if (v.isEmpty) return;
+    // Enter can still submit while the spinner shows; one fetch at a time.
+    if (v.isEmpty || _busy) return;
     setState(() {
       _busy = true;
       _error = null;
@@ -55,6 +56,13 @@ class _PluginsSectionState extends ConsumerState<PluginsSection> {
     } finally {
       if (mounted) setState(() => _busy = false);
     }
+  }
+
+  Future<void> _remove(PluginRepo r) async {
+    final n = ref.read(pluginReposProvider.notifier);
+    final at = await n.remove(r);
+    if (!mounted || at < 0) return;
+    showRemovedSnack(context, r.name, onUndo: () => n.restore(r, at));
   }
 
   @override
@@ -109,7 +117,7 @@ class _PluginsSectionState extends ConsumerState<PluginsSection> {
                     : _open.add(r.url),
               ),
               onRefresh: () => n.add(r.url),
-              onRemove: () => n.remove(r),
+              onRemove: () => _remove(r),
               onToggle: (s, v) => n.setScraperEnabled(r, s, v),
             ),
           ).animate().fadeIn(delay: (40 * i).ms).slideX(begin: 0.05),
