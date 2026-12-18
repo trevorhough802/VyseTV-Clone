@@ -8,6 +8,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:media_kit/media_kit.dart';
 import 'package:media_kit_video/media_kit_video.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../core/diagnostics.dart';
 import '../../core/settings.dart';
@@ -21,6 +22,7 @@ import '../../widgets/player_controls.dart' show formatDuration;
 import '../history/history_store.dart';
 import '../sources/source_picker.dart';
 import 'player_engine.dart';
+import 'player_input.dart';
 import 'player_prefs.dart';
 import 'seek_preview.dart';
 import 'skip_button.dart';
@@ -45,6 +47,10 @@ class _PlayerPageState extends ConsumerState<PlayerPage> {
   // and dispose must still save progress and stop playback.
   late final PlayerPrefs _prefs = ref.read(playerPrefsProvider);
   late final PlayerWarmup _warmup = ref.read(playerWarmupProvider);
+  late final SharedPreferences _sharedPrefs = ref.read(sharedPrefsProvider);
+  late final VolumeMemory _volume = VolumeMemory.fromPrefs(_sharedPrefs);
+  final _seekRun = SeekAccumulator();
+  Timer? _seekFlashTimer;
 
   /// A preloaded engine when the Sources panel already opened this stream
   /// in the background, otherwise the warm spare.
@@ -75,7 +81,7 @@ class _PlayerPageState extends ConsumerState<PlayerPage> {
   String? _error;
   String? _toast;
   Timer? _toastTimer;
-  int? _seekFlash; // -1 back, 1 forward
+  int? _seekFlash; // seconds jumped by the current run of presses
   List<ExternalSubtitle> _externalSubs = const [];
   bool _durationKnown = false;
   bool _closed = false;
@@ -110,6 +116,8 @@ class _PlayerPageState extends ConsumerState<PlayerPage> {
   void initState() {
     super.initState();
     _prefs;
+    _sharedPrefs;
+    _volume;
     _taken;
     _history;
     _discord;
@@ -117,6 +125,10 @@ class _PlayerPageState extends ConsumerState<PlayerPage> {
     _container;
     _tmdbKey;
     SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersiveSticky);
+    // Start at the level the viewer last used (a fresh engine is at 100).
+    if (_volume.level != _player.state.volume) {
+      _player.setVolume(_volume.level);
+    }
     _subs
       ..add(
         _player.stream.error.listen((e) {
@@ -154,6 +166,7 @@ class _PlayerPageState extends ConsumerState<PlayerPage> {
           if (done) {
             _saveProgress();
             _scrobbler?.stop(100);
+            if (!mounted || _closed) return;
             setState(() => _controlsVisible = true);
             if (_prefs.autoNext && _nextEpisode != null) _goNext();
           }
@@ -168,6 +181,7 @@ class _PlayerPageState extends ConsumerState<PlayerPage> {
           }
         }),
       )
+      ..add(_player.stream.volume.listen(_volume.noteChanged))
       ..add(
         _player.stream.buffering.listen((b) {
           // Re-sync the Discord progress bar after seeks finish buffering.
@@ -516,12 +530,25 @@ class _PlayerPageState extends ConsumerState<PlayerPage> {
   }
 
   void _seekBy(int seconds) {
-    _seekTo(_player.state.position + Duration(seconds: seconds), exact: true);
-    setState(() => _seekFlash = seconds.sign);
-    Future.delayed(const Duration(milliseconds: 500), () {
+    final target = _seekRun.next(
+      _player.state.position,
+      seconds,
+      _player.state.duration,
+    );
+    _seekTo(target, exact: true);
+    setState(() => _seekFlash = _seekRun.total);
+    _seekFlashTimer?.cancel();
+    _seekFlashTimer = Timer(const Duration(milliseconds: 650), () {
       if (mounted) setState(() => _seekFlash = null);
     });
   }
+
+  void _setVolume(double v) {
+    _player.setVolume(v);
+    _showToast(volumeLabel(v));
+  }
+
+  void _toggleMute() => _setVolume(_volume.toggleMute(_player.state.volume));
 
   void _chapterStep(int dir) {
     if (_chapters.isEmpty) return;
@@ -547,7 +574,7 @@ class _PlayerPageState extends ConsumerState<PlayerPage> {
     _fullscreen
         ? await defaultEnterNativeFullscreen()
         : await defaultExitNativeFullscreen();
-    setState(() {});
+    if (mounted) setState(() {});
   }
 
   void _cycleFit() {
@@ -608,14 +635,15 @@ class _PlayerPageState extends ConsumerState<PlayerPage> {
       case LogicalKeyboardKey.keyN:
       case LogicalKeyboardKey.mediaTrackNext:
         _goNext();
+      // Read the new level from the step: state.volume only updates once
+      // mpv confirms, so the toast used to show the old value.
       case LogicalKeyboardKey.arrowUp:
-        _player.setVolume((_player.state.volume + 10).clamp(0, 100));
-        _showToast('Volume ${_player.state.volume.round()}%');
+        _setVolume(_volume.step(_player.state.volume, 10));
       case LogicalKeyboardKey.arrowDown:
-        _player.setVolume((_player.state.volume - 10).clamp(0, 100));
-        _showToast('Volume ${_player.state.volume.round()}%');
+        _setVolume(_volume.step(_player.state.volume, -10));
       case LogicalKeyboardKey.keyM:
-        _player.setVolume(_player.state.volume > 0 ? 0 : 100);
+      case LogicalKeyboardKey.audioVolumeMute:
+        _toggleMute();
       case LogicalKeyboardKey.keyF:
         _toggleFullscreen();
       case LogicalKeyboardKey.escape:
@@ -653,9 +681,11 @@ class _PlayerPageState extends ConsumerState<PlayerPage> {
     _toastTimer?.cancel();
     _failTimer?.cancel();
     _previewTimer?.cancel();
+    _seekFlashTimer?.cancel();
     for (final s in _subs) {
       s.cancel();
     }
+    _volume.save(_sharedPrefs);
     try {
       _discord.clear();
     } catch (_) {}
@@ -743,7 +773,8 @@ class _PlayerPageState extends ConsumerState<PlayerPage> {
                       ),
                   ],
                 ),
-                if (_seekFlash != null) _SeekFlash(dir: _seekFlash!),
+                if (_seekFlash != null)
+                  _SeekFlash(key: ValueKey(_seekFlash), seconds: _seekFlash!),
                 _BufferingSpinner(player: _player),
                 if (_error != null)
                   _PlaybackFailed(
@@ -781,7 +812,11 @@ class _PlayerPageState extends ConsumerState<PlayerPage> {
                       preview: _preview,
                       onBack: () => Navigator.of(context).maybePop(),
                       onSeekBy: _seekBy,
-                      onSeekTo: (t) => _seekTo(t, exact: !_prefs.fastSeek),
+                      onSeekTo: (t) {
+                        _seekRun.reset();
+                        _seekTo(t, exact: !_prefs.fastSeek);
+                      },
+                      onToggleMute: _toggleMute,
                       onChapter: _chapterStep,
                       onChapterPicked: (c) {
                         _seekTo(c.start, exact: true);
@@ -889,36 +924,71 @@ class _BufferingSpinner extends StatelessWidget {
   );
 }
 
+/// Seek feedback. Keyed by [seconds], so each press in a run restarts the
+/// pop and the running total ("30s") stays readable while keys repeat.
 class _SeekFlash extends StatelessWidget {
-  const _SeekFlash({required this.dir});
-  final int dir;
+  const _SeekFlash({super.key, required this.seconds});
+  final int seconds;
 
   @override
-  Widget build(BuildContext context) => IgnorePointer(
-    child: Align(
-      alignment: dir < 0 ? const Alignment(-0.6, 0) : const Alignment(0.6, 0),
-      child:
-          Container(
-                padding: const EdgeInsets.all(22),
-                decoration: BoxDecoration(
-                  shape: BoxShape.circle,
-                  color: Colors.white.withValues(alpha: 0.14),
-                ),
-                child: Icon(
-                  dir < 0 ? Icons.replay_10_rounded : Icons.forward_10_rounded,
-                  size: 44,
-                ),
-              )
-              .animate()
-              .scaleXY(
-                begin: 0.7,
-                end: 1,
-                duration: 200.ms,
-                curve: Motion.emphasized,
-              )
-              .fadeOut(delay: 250.ms, duration: 250.ms),
-    ),
-  );
+  Widget build(BuildContext context) {
+    final back = seconds < 0;
+    final amount = '${seconds.abs()}s';
+    return IgnorePointer(
+      child: Align(
+        alignment: back ? const Alignment(-0.6, 0) : const Alignment(0.6, 0),
+        child: Semantics(
+          liveRegion: true,
+          label: back ? 'Back $amount' : 'Forward $amount',
+          child: ExcludeSemantics(
+            child:
+                Container(
+                      width: 96,
+                      height: 96,
+                      decoration: BoxDecoration(
+                        shape: BoxShape.circle,
+                        color: Colors.white.withValues(alpha: 0.14),
+                        boxShadow: [
+                          BoxShadow(
+                            color: Colors.white.withValues(alpha: 0.10),
+                            blurRadius: 28,
+                          ),
+                        ],
+                      ),
+                      child: Column(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        children: [
+                          Icon(
+                            back
+                                ? Icons.fast_rewind_rounded
+                                : Icons.fast_forward_rounded,
+                            size: 36,
+                          ),
+                          const SizedBox(height: 2),
+                          Text(
+                            amount,
+                            style: const TextStyle(
+                              fontSize: 14,
+                              fontWeight: FontWeight.w600,
+                              fontFeatures: [FontFeature.tabularFigures()],
+                            ),
+                          ),
+                        ],
+                      ),
+                    )
+                    .animate()
+                    .scaleXY(
+                      begin: 0.82,
+                      end: 1,
+                      duration: 180.ms,
+                      curve: Motion.emphasized,
+                    )
+                    .fadeOut(delay: 400.ms, duration: 250.ms),
+          ),
+        ),
+      ),
+    );
+  }
 }
 
 class _Overlay extends StatelessWidget {
@@ -935,6 +1005,7 @@ class _Overlay extends StatelessWidget {
     required this.onBack,
     required this.onSeekBy,
     required this.onSeekTo,
+    required this.onToggleMute,
     required this.onChapter,
     required this.onChapterPicked,
     required this.onFit,
@@ -956,6 +1027,7 @@ class _Overlay extends StatelessWidget {
   final VoidCallback onBack;
   final ValueChanged<int> onSeekBy;
   final ValueChanged<Duration> onSeekTo;
+  final VoidCallback onToggleMute;
   final ValueChanged<int> onChapter;
   final ValueChanged<Chapter> onChapterPicked;
   final VoidCallback onFit;
@@ -1097,7 +1169,7 @@ class _Overlay extends StatelessWidget {
               ),
               Row(
                 children: [
-                  _VolumeButton(player: player),
+                  _VolumeButton(player: player, onToggleMute: onToggleMute),
                   const Spacer(),
                   if (onNext != null)
                     _ToolButton(
@@ -1381,8 +1453,9 @@ class _ToolButton extends StatelessWidget {
 }
 
 class _VolumeButton extends StatelessWidget {
-  const _VolumeButton({required this.player});
+  const _VolumeButton({required this.player, required this.onToggleMute});
   final Player player;
+  final VoidCallback onToggleMute;
 
   @override
   Widget build(BuildContext context) => StreamBuilder<double>(
@@ -1394,8 +1467,8 @@ class _VolumeButton extends StatelessWidget {
         mainAxisSize: MainAxisSize.min,
         children: [
           IconButton(
-            tooltip: 'Mute (M)',
-            onPressed: () => player.setVolume(v > 0 ? 0 : 100),
+            tooltip: v > 0 ? 'Mute (M)' : 'Unmute (M)',
+            onPressed: onToggleMute,
             icon: Icon(
               v == 0
                   ? Icons.volume_off_rounded
