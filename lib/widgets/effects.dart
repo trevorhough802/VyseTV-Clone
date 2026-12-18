@@ -23,17 +23,25 @@ class _AmbientBackgroundState extends State<AmbientBackground>
     with SingleTickerProviderStateMixin {
   late final _c = AnimationController(vsync: this, duration: Motion.ambient);
 
+  /// Drifts only when the page wants it and neither the in-app "Reduce
+  /// motion" setting nor the OS accessibility switch says otherwise. When
+  /// it stops, the aurora freezes where it is rather than jumping.
+  void _sync() {
+    final animate = widget.animate && !context.reduceMotion;
+    if (animate && !_c.isAnimating) _c.repeat();
+    if (!animate && _c.isAnimating) _c.stop();
+  }
+
   @override
-  void initState() {
-    super.initState();
-    if (widget.animate) _c.repeat();
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _sync();
   }
 
   @override
   void didUpdateWidget(AmbientBackground old) {
     super.didUpdateWidget(old);
-    if (widget.animate && !_c.isAnimating) _c.repeat();
-    if (!widget.animate) _c.stop();
+    _sync();
   }
 
   @override
@@ -373,25 +381,24 @@ class PulseDot extends StatelessWidget {
   final double size;
 
   @override
-  Widget build(BuildContext context) =>
-      Container(
-            width: size,
-            height: size,
-            decoration: BoxDecoration(
-              color: color,
-              shape: BoxShape.circle,
-              boxShadow: [
-                BoxShadow(color: color.withValues(alpha: 0.8), blurRadius: 8),
-              ],
-            ),
-          )
-          .animate(onPlay: (c) => c.repeat(reverse: true))
-          .fade(
-            begin: 1,
-            end: 0.45,
-            duration: 1100.ms,
-            curve: Curves.easeInOut,
-          );
+  Widget build(BuildContext context) {
+    final dot = Container(
+      width: size,
+      height: size,
+      decoration: BoxDecoration(
+        color: color,
+        shape: BoxShape.circle,
+        boxShadow: [
+          BoxShadow(color: color.withValues(alpha: 0.8), blurRadius: 8),
+        ],
+      ),
+    );
+    // A steady dot still reads as "live"; the breathing is decoration.
+    if (context.reduceMotion) return dot;
+    return dot
+        .animate(onPlay: (c) => c.repeat(reverse: true))
+        .fade(begin: 1, end: 0.45, duration: 1100.ms, curve: Curves.easeInOut);
+  }
 }
 
 /// Small outlined capsule for metadata ("spec chips": HD, 2h 5m, TV-MA).
@@ -486,6 +493,7 @@ class Skeleton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Shimmer.fromColors(
+    enabled: !context.reduceMotion,
     baseColor: Colors.white.withValues(alpha: 0.04),
     highlightColor: Colors.white.withValues(alpha: 0.09),
     period: const Duration(milliseconds: 1800),

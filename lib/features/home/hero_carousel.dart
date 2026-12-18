@@ -369,9 +369,7 @@ class _HeroCarouselState extends ConsumerState<HeroCarousel>
     final saved = ref.watch(libraryKeysProvider).contains(item.key);
     final gutter = context.gutter;
     final wide = context.isWide;
-    final reduceMotion = ref.watch(
-      settingsProvider.select((s) => s.reduceMotion),
-    );
+    final reduceMotion = context.reduceMotion;
 
     return MouseRegion(
       onEnter: (_) => setState(() => _hover = true),
@@ -788,7 +786,7 @@ class _Badge extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     Widget ic = Icon(icon, size: 14, color: live ? AppColors.green : null);
-    if (live) {
+    if (live && !context.reduceMotion) {
       ic = ic
           .animate(onPlay: (c) => c.repeat(reverse: true))
           .scaleXY(begin: 0.8, end: 1.15, duration: 700.ms);
