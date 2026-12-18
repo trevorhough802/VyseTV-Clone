@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:cinevora/core/updater.dart';
 import 'package:cinevora/widgets/update_banner.dart';
 import 'package:dio/dio.dart';
+import 'package:flutter_animate/flutter_animate.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
@@ -138,5 +139,40 @@ void main() {
     expect(find.text('Retry'), findsNothing);
     expect(find.bySemanticsLabel('Update progress'), findsOneWidget);
     handle.dispose();
+  });
+
+  testWidgets('the badge bobs only while an update is in progress', (
+    tester,
+  ) async {
+    final fake = _FakeUpdater(const UpdateState(info: _info));
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [updaterProvider.overrideWith(() => fake)],
+        child: const MaterialApp(home: Scaffold(body: UpdateBanner())),
+      ),
+    );
+    await tester.pump(const Duration(milliseconds: 400));
+    final badge = find.ancestor(
+      of: find.byIcon(Icons.system_update_alt_rounded),
+      matching: find.byType(Animate),
+    );
+    // Offered, not yet installing: still.
+    expect(badge, findsNothing);
+
+    fake.state = const UpdateState(
+      phase: UpdatePhase.downloading,
+      info: _info,
+      progress: 0.1,
+    );
+    await tester.pump(const Duration(milliseconds: 50));
+    expect(badge, findsOneWidget);
+
+    fake.state = const UpdateState(
+      phase: UpdatePhase.failed,
+      info: _info,
+      error: 'You appear to be offline.',
+    );
+    await tester.pump(const Duration(milliseconds: 50));
+    expect(badge, findsNothing);
   });
 }

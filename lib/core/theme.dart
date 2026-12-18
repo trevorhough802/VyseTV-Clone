@@ -380,3 +380,11 @@ extension Responsive on BuildContext {
   /// Horizontal page padding.
   double get gutter => isWide ? 48 : (isCompact ? 20 : 32);
 }
+
+/// Whether motion should be kept to a minimum: the in-app "Reduce motion"
+/// setting or the OS accessibility switch (Windows "Animation effects"
+/// off, Android "Remove animations"). The app root folds the setting into
+/// [MediaQueryData.disableAnimations], so this one check covers both.
+extension MotionPrefs on BuildContext {
+  bool get reduceMotion => MediaQuery.maybeDisableAnimationsOf(this) ?? false;
+}
