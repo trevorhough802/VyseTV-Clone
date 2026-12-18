@@ -549,7 +549,11 @@ class _Pressable extends StatefulWidget {
 }
 
 class _PressableState extends State<_Pressable> {
-  bool _hot = false;
+  // Hover and keyboard focus are tracked apart, so moving the mouse off
+  // a focused item doesn't drop its highlight.
+  bool _hover = false;
+  bool _focus = false;
+  bool get _hot => _hover || _focus;
   bool _down = false;
 
   @override
@@ -579,8 +583,8 @@ class _PressableState extends State<_Pressable> {
     return FocusableActionDetector(
       enabled: enabled,
       mouseCursor: enabled ? SystemMouseCursors.click : MouseCursor.defer,
-      onShowHoverHighlight: (v) => setState(() => _hot = v),
-      onShowFocusHighlight: (v) => setState(() => _hot = v),
+      onShowHoverHighlight: (v) => setState(() => _hover = v),
+      onShowFocusHighlight: (v) => setState(() => _focus = v),
       actions: {
         ActivateIntent: CallbackAction<ActivateIntent>(
           onInvoke: (_) => widget.onTap?.call(),

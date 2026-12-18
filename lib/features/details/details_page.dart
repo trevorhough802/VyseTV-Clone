@@ -799,7 +799,11 @@ class _EpisodeCard extends ConsumerStatefulWidget {
 }
 
 class _EpisodeCardState extends ConsumerState<_EpisodeCard> {
-  bool _hot = false;
+  // Hover and keyboard focus are tracked apart, so moving the mouse off
+  // a focused item doesn't drop its highlight.
+  bool _hover = false;
+  bool _focus = false;
+  bool get _hot => _hover || _focus;
 
   void _play() => showSourcePicker(
     context,
@@ -843,8 +847,8 @@ class _EpisodeCardState extends ConsumerState<_EpisodeCard> {
         excludeSemantics: true,
         child: FocusableActionDetector(
           mouseCursor: SystemMouseCursors.click,
-          onShowHoverHighlight: (v) => setState(() => _hot = v),
-          onShowFocusHighlight: (v) => setState(() => _hot = v),
+          onShowHoverHighlight: (v) => setState(() => _hover = v),
+          onShowFocusHighlight: (v) => setState(() => _focus = v),
           actions: {
             ActivateIntent: CallbackAction<ActivateIntent>(
               onInvoke: (_) => _play(),

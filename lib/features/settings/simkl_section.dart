@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:url_launcher/url_launcher.dart';
 
+import '../../core/diagnostics.dart';
 import '../../core/theme.dart';
 import '../../sync/simkl.dart';
 import '../../widgets/effects.dart';
@@ -158,6 +159,11 @@ class _SignInDialogState extends ConsumerState<_SignInDialog> {
   Duration _interval = const Duration(seconds: 5);
   bool _done = false;
 
+  /// Network hiccups in a row while polling. A dropped connection for a few
+  /// seconds shouldn't throw away a code the user may be typing in right now.
+  int _netFailures = 0;
+  static const _maxNetFailures = 6;
+
   @override
   void initState() {
     super.initState();
@@ -165,6 +171,10 @@ class _SignInDialogState extends ConsumerState<_SignInDialog> {
   }
 
   Future<void> _start() async {
+    // "Try again" must not leave the previous code's poll running.
+    _poll?.cancel();
+    _done = false;
+    _netFailures = 0;
     setState(() {
       _error = null;
       _code = null;
@@ -201,13 +211,35 @@ class _SignInDialogState extends ConsumerState<_SignInDialog> {
         onSlowDown: () => _interval += const Duration(seconds: 5),
       );
       if (!mounted) return;
+      _netFailures = 0;
       if (session == null) return _schedule();
       _done = true;
       await notifier.signedIn(session);
       if (mounted) Navigator.of(context).pop();
-    } catch (e) {
+    } on SimklException catch (e) {
       if (mounted) setState(() => _error = '$e');
+    } catch (e) {
+      // Not an answer from Simkl (timeout, offline): keep polling, slower.
+      if (!mounted) return;
+      _netFailures++;
+      diag.warn('Simkl', 'Sign-in poll failed ($_netFailures): $e');
+      if (_netFailures >= _maxNetFailures) {
+        setState(
+          () => _error =
+              "Can't reach Simkl. Check your connection and try "
+              'again.',
+        );
+        return;
+      }
+      _interval += const Duration(seconds: 2);
+      _schedule();
     }
+  }
+
+  void _copyCode(String userCode) {
+    Clipboard.setData(ClipboardData(text: userCode));
+    ScaffoldMessenger.of(context)
+        .showSnackBar(const SnackBar(content: Text('Code copied')));
   }
 
   @override
@@ -254,33 +286,44 @@ class _SignInDialogState extends ConsumerState<_SignInDialog> {
                   child: CircularProgressIndicator(strokeWidth: 2),
                 )
               else ...[
-                GestureDetector(
-                  onTap: () {
-                    Clipboard.setData(ClipboardData(text: code.userCode));
-                    ScaffoldMessenger.of(context).showSnackBar(
-                      const SnackBar(content: Text('Code copied')),
-                    );
-                  },
-                  child: Container(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: Space.x6,
-                      vertical: Space.x4,
-                    ),
-                    decoration: ShapeDecoration(
-                      color: Colors.white.withValues(alpha: 0.06),
-                      shape: RoundedSuperellipseBorder(
+                Semantics(
+                  button: true,
+                  label:
+                      'Code ${code.userCode.split('').join(' ')}. '
+                      'Activate to copy',
+                  excludeSemantics: true,
+                  child: Tooltip(
+                    message: 'Copy code',
+                    child: Material(
+                      type: MaterialType.transparency,
+                      child: InkWell(
+                        // Keyboard and D-pad users can copy it too.
+                        onTap: () => _copyCode(code.userCode),
                         borderRadius: BorderRadius.circular(Radii.lg),
-                        side: const BorderSide(color: AppColors.hairline),
-                      ),
-                    ),
-                    child: Text(
-                      code.userCode,
-                      style: const TextStyle(
-                        fontFamily: 'InterDisplay',
-                        fontSize: 40,
-                        fontWeight: FontWeight.w700,
-                        letterSpacing: 6,
-                        fontFeatures: [FontFeature.tabularFigures()],
+                        focusColor: Colors.white.withValues(alpha: 0.10),
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: Space.x6,
+                            vertical: Space.x4,
+                          ),
+                          decoration: ShapeDecoration(
+                            color: Colors.white.withValues(alpha: 0.06),
+                            shape: RoundedSuperellipseBorder(
+                              borderRadius: BorderRadius.circular(Radii.lg),
+                              side: const BorderSide(color: AppColors.hairline),
+                            ),
+                          ),
+                          child: Text(
+                            code.userCode,
+                            style: const TextStyle(
+                              fontFamily: 'InterDisplay',
+                              fontSize: 40,
+                              fontWeight: FontWeight.w700,
+                              letterSpacing: 6,
+                              fontFeatures: [FontFeature.tabularFigures()],
+                            ),
+                          ),
+                        ),
                       ),
                     ),
                   ),

@@ -5,6 +5,7 @@ import 'package:dio/dio.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../core/diagnostics.dart';
 import '../core/profiles.dart';
 import '../core/settings.dart';
 import '../features/history/history_store.dart';
@@ -291,7 +292,13 @@ class SimklNotifier extends Notifier<SimklSession?> {
     return s.isNotEmpty ? s : _envClient;
   }
 
-  SimklApi get api => SimklApi(clientId);
+  SimklApi get api => ref.read(simklApiFactoryProvider)(clientId);
+
+  /// The refresh in flight, shared by every caller that needs a token at the
+  /// same time. Simkl rotates refresh tokens, so two parallel refreshes with
+  /// the same token would leave the second one rejected and the session
+  /// stuck on an expired access token.
+  Future<String?>? _refreshing;
 
   @override
   SimklSession? build() {
@@ -317,9 +324,14 @@ class SimklNotifier extends Notifier<SimklSession?> {
     _save(s);
     try {
       final r = await api.get(s.accessToken, '/users/settings');
-      final user = ((r.data as Map?)?['user'] as Map?)?['name'] as String?;
-      if (user != null) _save(s.copyWith(user: user));
-    } catch (_) {}
+      // Some Simkl responses come back as text/plain JSON strings.
+      final user = (SimklApi._map(r.data)['user'] as Map?)?['name'];
+      if (user is String && user.isNotEmpty && state == s) {
+        _save(s.copyWith(user: user));
+      }
+    } catch (e) {
+      diag.warn('Simkl', 'Could not load the account name: $e');
+    }
   }
 
   void signOut() => _save(null);
@@ -329,14 +341,29 @@ class SimklNotifier extends Notifier<SimklSession?> {
     final s = state;
     if (s == null) return null;
     if (!s.expired || s.refreshToken == null) return s.accessToken;
+    return _refreshing ??= _refresh(s).whenComplete(() => _refreshing = null);
+  }
+
+  Future<String?> _refresh(SimklSession s) async {
     try {
       final fresh = await api.refresh(s);
-      _save(fresh);
+      // Signed out or switched profile meanwhile: don't resurrect it.
+      if (state?.accessToken != s.accessToken) return state?.accessToken;
+      _save(fresh.copyWith(user: s.user));
       return fresh.accessToken;
     } catch (e) {
-      debugPrint('Simkl refresh: $e');
+      diag.warn('Simkl', 'Token refresh failed: $e');
       return s.accessToken;
     }
+  }
+
+  /// Logs a failed write (watchlist, scrobble) to Diagnostics, since these
+  /// run in the background and would otherwise fail without a trace.
+  void _check(Response<dynamic> r, String what) {
+    final code = r.statusCode ?? 0;
+    if (code >= 200 && code < 300) return;
+    final err = SimklApi._map(r.data)['error'];
+    diag.warn('Simkl', '$what failed (${err ?? code}).');
   }
 
   // ---- Library (watchlist) ----
@@ -378,22 +405,28 @@ class SimklNotifier extends Notifier<SimklSession?> {
     final t = await token();
     if (t == null) return;
     final key = item.type == MediaType.movie ? 'movies' : 'shows';
-    await api.post(t, '/sync/add-to-list', {
-      key: [
-        {'to': 'plantowatch', 'title': item.title, 'ids': simklIds(item)},
-      ],
-    });
+    _check(
+      await api.post(t, '/sync/add-to-list', {
+        key: [
+          {'to': 'plantowatch', 'title': item.title, 'ids': simklIds(item)},
+        ],
+      }),
+      'Adding "${item.title}" to the watchlist',
+    );
   }
 
   Future<void> removeFromWatchlist(MediaItem item) async {
     final t = await token();
     if (t == null) return;
     final key = item.type == MediaType.movie ? 'movies' : 'shows';
-    await api.post(t, '/sync/history/remove', {
-      key: [
-        {'ids': simklIds(item)},
-      ],
-    });
+    _check(
+      await api.post(t, '/sync/history/remove', {
+        key: [
+          {'ids': simklIds(item)},
+        ],
+      }),
+      'Removing "${item.title}" from the watchlist',
+    );
   }
 
   // ---- Continue watching (paused playbacks) ----
@@ -439,7 +472,7 @@ class SimklNotifier extends Notifier<SimklSession?> {
   Future<void> deletePlayback(int id) async {
     final t = await token();
     if (t == null) return;
-    await api.delete(t, '/sync/playback/$id');
+    _check(await api.delete(t, '/sync/playback/$id'), 'Clearing a playback');
   }
 
   // ---- Scrobble ----
@@ -469,12 +502,18 @@ class SimklNotifier extends Notifier<SimklSession?> {
         },
     };
     try {
-      await api.post(t, '/scrobble/$action', body);
+      _check(await api.post(t, '/scrobble/$action', body), 'Scrobble $action');
     } catch (e) {
-      debugPrint('Simkl scrobble $action: $e');
+      diag.warn('Simkl', 'Scrobble $action failed: $e');
     }
   }
 }
+
+/// Builds the HTTP client for a client id. Overridden in tests.
+final simklApiFactoryProvider = Provider<SimklApi Function(String clientId)>(
+  (ref) =>
+      (id) => SimklApi(id),
+);
 
 final simklProvider = NotifierProvider<SimklNotifier, SimklSession?>(
   SimklNotifier.new,

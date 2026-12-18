@@ -202,7 +202,11 @@ class _EpisodeTile extends StatefulWidget {
 }
 
 class _EpisodeTileState extends State<_EpisodeTile> {
-  bool _hot = false;
+  // Hover and keyboard focus are tracked apart, so moving the mouse off
+  // a focused item doesn't drop its highlight.
+  bool _hover = false;
+  bool _focus = false;
+  bool get _hot => _hover || _focus;
 
   @override
   Widget build(BuildContext context) {
@@ -218,8 +222,8 @@ class _EpisodeTileState extends State<_EpisodeTile> {
         excludeSemantics: true,
         child: FocusableActionDetector(
           mouseCursor: SystemMouseCursors.click,
-          onShowHoverHighlight: (v) => setState(() => _hot = v),
-          onShowFocusHighlight: (v) => setState(() => _hot = v),
+          onShowHoverHighlight: (v) => setState(() => _hover = v),
+          onShowFocusHighlight: (v) => setState(() => _focus = v),
           actions: {
             ActivateIntent: CallbackAction<ActivateIntent>(
               onInvoke: (_) => context.openTitle(u.show),
