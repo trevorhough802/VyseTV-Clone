@@ -513,15 +513,19 @@ class _SegmentItem extends StatefulWidget {
 }
 
 class _SegmentItemState extends State<_SegmentItem> {
-  bool _hot = false;
+  // Hover and keyboard focus are tracked apart, so moving the mouse off
+  // a focused item doesn't drop its highlight.
+  bool _hover = false;
+  bool _focus = false;
+  bool get _hot => _hover || _focus;
 
   @override
   Widget build(BuildContext context) {
     final sel = widget.selected;
     return FocusableActionDetector(
       mouseCursor: SystemMouseCursors.click,
-      onShowHoverHighlight: (v) => setState(() => _hot = v),
-      onShowFocusHighlight: (v) => setState(() => _hot = v),
+      onShowHoverHighlight: (v) => setState(() => _hover = v),
+      onShowFocusHighlight: (v) => setState(() => _focus = v),
       actions: {
         ActivateIntent: CallbackAction<ActivateIntent>(
           onInvoke: (_) => widget.onTap(),
@@ -703,7 +707,11 @@ class _RoundButton extends StatefulWidget {
 }
 
 class _RoundButtonState extends State<_RoundButton> {
-  bool _hot = false;
+  // Hover and keyboard focus are tracked apart, so moving the mouse off
+  // a focused item doesn't drop its highlight.
+  bool _hover = false;
+  bool _focus = false;
+  bool get _hot => _hover || _focus;
 
   @override
   Widget build(BuildContext context) => Tooltip(
@@ -713,8 +721,8 @@ class _RoundButtonState extends State<_RoundButton> {
     // the other toolbar items; focus lights it up the same as hover.
     child: FocusableActionDetector(
       mouseCursor: SystemMouseCursors.click,
-      onShowHoverHighlight: (v) => setState(() => _hot = v),
-      onShowFocusHighlight: (v) => setState(() => _hot = v),
+      onShowHoverHighlight: (v) => setState(() => _hover = v),
+      onShowFocusHighlight: (v) => setState(() => _focus = v),
       actions: {
         ActivateIntent: CallbackAction<ActivateIntent>(
           onInvoke: (_) => widget.onTap(),
@@ -769,7 +777,11 @@ class _ProfileChip extends ConsumerStatefulWidget {
 }
 
 class _ProfileChipState extends ConsumerState<_ProfileChip> {
-  bool _hot = false;
+  // Hover and keyboard focus are tracked apart, so moving the mouse off
+  // a focused item doesn't drop its highlight.
+  bool _hover = false;
+  bool _focus = false;
+  bool get _hot => _hover || _focus;
 
   void _open() => context.push('/profiles');
 
@@ -792,8 +804,8 @@ class _ProfileChipState extends ConsumerState<_ProfileChip> {
           excludeSemantics: true,
           child: FocusableActionDetector(
             mouseCursor: SystemMouseCursors.click,
-            onShowHoverHighlight: (v) => setState(() => _hot = v),
-            onShowFocusHighlight: (v) => setState(() => _hot = v),
+            onShowHoverHighlight: (v) => setState(() => _hover = v),
+            onShowFocusHighlight: (v) => setState(() => _focus = v),
             actions: {
               ActivateIntent: CallbackAction<ActivateIntent>(
                 onInvoke: (_) => _open(),

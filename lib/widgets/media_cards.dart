@@ -106,7 +106,11 @@ class PosterCard extends ConsumerStatefulWidget {
 }
 
 class _PosterCardState extends ConsumerState<PosterCard> {
-  bool _hot = false;
+  // Hover and keyboard focus are tracked apart, so moving the mouse off a
+  // focused card doesn't drop its highlight.
+  bool _hover = false;
+  bool _focus = false;
+  bool get _hot => _hover || _focus;
   bool _down = false;
 
   /// Pointer position over the card, -1..1; a notifier so moving the mouse
@@ -119,10 +123,16 @@ class _PosterCardState extends ConsumerState<PosterCard> {
     super.dispose();
   }
 
-  void _setHot(bool v) {
-    if (v == _hot) return;
-    setState(() => _hot = v);
+  void _setHover(bool v) {
+    if (v == _hover) return;
+    setState(() => _hover = v);
+    // Tilt follows the pointer only.
     if (!v) _tilt.value = Offset.zero;
+  }
+
+  void _setFocus(bool v) {
+    if (v == _focus) return;
+    setState(() => _focus = v);
   }
 
   @override
@@ -287,8 +297,8 @@ class _PosterCardState extends ConsumerState<PosterCard> {
       child: RepaintBoundary(
         child: FocusableActionDetector(
           mouseCursor: SystemMouseCursors.click,
-          onShowHoverHighlight: _setHot,
-          onShowFocusHighlight: _setHot,
+          onShowHoverHighlight: _setHover,
+          onShowFocusHighlight: _setFocus,
           actions: {
             ActivateIntent: CallbackAction<ActivateIntent>(
               onInvoke: (_) => context.openTitle(item),
