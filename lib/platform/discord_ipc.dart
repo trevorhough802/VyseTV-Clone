@@ -17,6 +17,16 @@ class DiscordIpc {
   bool _connecting = false;
   int _nonce = 0;
 
+  /// Every command runs through this chain, one at a time: the Windows pipe
+  /// allows a single pending read or write, and the socket transport reads
+  /// replies through one iterator, so overlapping commands used to fail and
+  /// drop the connection (or the "stopped watching" clear) on the floor.
+  Future<void> _tail = Future.value();
+
+  /// Bumped by every [setActivity]; a queued update that a newer one has
+  /// superseded is skipped instead of being sent late.
+  int _generation = 0;
+
   static bool get supported =>
       Platform.isWindows || Platform.isLinux || Platform.isMacOS;
 
@@ -51,8 +61,17 @@ class DiscordIpc {
     }
   }
 
-  /// Sets (or with null, clears) the activity.
-  Future<void> setActivity(Map<String, dynamic>? activity) async {
+  /// Sets (or with null, clears) the activity. Calls are queued and
+  /// coalesced: only the newest pending activity is sent.
+  Future<void> setActivity(Map<String, dynamic>? activity) {
+    final generation = ++_generation;
+    return _enqueue(() async {
+      if (generation != _generation) return;
+      await _sendActivity(activity);
+    });
+  }
+
+  Future<void> _sendActivity(Map<String, dynamic>? activity) async {
     if (!await connect()) return;
     try {
       await _t!.request(1, {
@@ -66,9 +85,17 @@ class DiscordIpc {
     }
   }
 
-  Future<void> close() async {
+  /// Closes the connection once any queued update (such as the final
+  /// clear) has gone out.
+  Future<void> close() => _enqueue(() async {
     await _t?.close();
     _t = null;
+  });
+
+  Future<void> _enqueue(Future<void> Function() job) {
+    final next = _tail.then((_) => job()).catchError((Object _) {});
+    _tail = next;
+    return next;
   }
 }
 
@@ -149,6 +176,13 @@ class _Transport {
       final view = ByteData.sublistView(bytes);
       final op = view.getInt32(0, Endian.little);
       final len = view.getInt32(4, Endian.little);
+      if (len < 0 || len > _maxFrame) {
+        // Out of sync: drop the connection rather than buffer forever.
+        bytes = Uint8List(0);
+        socket?.destroy();
+        _onDone();
+        break;
+      }
       if (bytes.length < 8 + len) break;
       final json = utf8.decode(bytes.sublist(8, 8 + len));
       try {
@@ -171,13 +205,14 @@ class _Transport {
   Future<_Frame> next() async {
     final p = pipe;
     if (p != null) {
-      final header = await p.read(8);
-      if (header.length < 8) {
-        _onDone();
-        throw const SocketException('Discord IPC closed');
-      }
+      final header = await _readExactly(p, 8);
       final view = ByteData.sublistView(header);
-      final body = await p.read(view.getInt32(4, Endian.little));
+      final len = view.getInt32(4, Endian.little);
+      if (len < 0 || len > _maxFrame) {
+        _onDone();
+        throw const SocketException('Discord IPC sent a bad frame');
+      }
+      final body = await _readExactly(p, len);
       return _Frame(
         view.getInt32(0, Endian.little),
         (jsonDecode(utf8.decode(body)) as Map).cast<String, dynamic>(),
@@ -185,6 +220,25 @@ class _Transport {
     }
     if (await _iter.moveNext()) return _iter.current;
     throw const SocketException('Discord IPC closed');
+  }
+
+  /// Largest frame accepted; anything bigger means the stream is out of
+  /// sync, not a real Discord reply.
+  static const _maxFrame = 1 << 20;
+
+  /// Pipe reads can return fewer bytes than asked for; keep reading until
+  /// the whole header or body has arrived.
+  Future<Uint8List> _readExactly(RandomAccessFile p, int n) async {
+    final out = BytesBuilder(copy: false);
+    while (out.length < n) {
+      final chunk = await p.read(n - out.length);
+      if (chunk.isEmpty) {
+        _onDone();
+        throw const SocketException('Discord IPC closed');
+      }
+      out.add(chunk);
+    }
+    return out.takeBytes();
   }
 
   /// Sends a command and consumes its reply so the pipe never backs up.
