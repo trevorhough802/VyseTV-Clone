@@ -336,12 +336,12 @@ class _Toolbar extends StatelessWidget {
                     alignment: Alignment.centerLeft,
                     child: Padding(
                       padding: const EdgeInsets.only(left: 13),
-                      child: GestureDetector(
+                      child: Pressable(
+                        semanticLabel: 'Cinevora, go to Home',
+                        hotScale: 1.03,
                         onTap: () => onTap(Tabs.home),
-                        child: MouseRegion(
-                          cursor: SystemMouseCursors.click,
-                          child: _Logo(compact: !context.isExpandedNav),
-                        ),
+                        builder: (_, _) =>
+                            _Logo(compact: !context.isExpandedNav),
                       ),
                     ),
                   ),

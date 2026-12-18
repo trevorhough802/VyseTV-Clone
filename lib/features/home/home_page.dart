@@ -205,12 +205,15 @@ class _PhoneSearchBar extends StatelessWidget {
       ),
       const SizedBox(width: Space.x4),
       Expanded(
-        child: GestureDetector(
+        child: Pressable(
+          semanticLabel: 'Search',
+          hotScale: 1.01,
           onTap: () =>
               StatefulNavigationShell.of(context).goBranch(Tabs.search),
-          child: Glass(
+          builder: (hot, _) => Glass(
             radius: 99,
-            opacity: 0.06,
+            opacity: hot ? 0.09 : 0.06,
+            glow: hot ? AppColors.ice : null,
             child: SizedBox(
               height: 42,
               child: Row(
@@ -273,43 +276,43 @@ class _TmdbBanner extends StatelessWidget {
     padding: EdgeInsets.fromLTRB(context.gutter, 0, context.gutter, Space.x6),
     child: Align(
       alignment: Alignment.centerLeft,
-      child: GestureDetector(
+      child: Pressable(
+        hotScale: 1.02,
+        semanticLabel: 'Add a TMDB key in Settings',
         onTap: () => context.go('/settings'),
-        child: MouseRegion(
-          cursor: SystemMouseCursors.click,
-          child: Glass(
-            radius: 99,
-            opacity: 0.05,
-            padding: const EdgeInsets.symmetric(
-              horizontal: Space.x4,
-              vertical: Space.x2,
-            ),
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                const Icon(
-                  Icons.auto_awesome_rounded,
-                  size: 16,
-                  color: AppColors.violet,
+        builder: (hot, _) => Glass(
+          radius: 99,
+          opacity: hot ? 0.08 : 0.05,
+          glow: hot ? AppColors.violet : null,
+          padding: const EdgeInsets.symmetric(
+            horizontal: Space.x4,
+            vertical: Space.x2,
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const Icon(
+                Icons.auto_awesome_rounded,
+                size: 16,
+                color: AppColors.violet,
+              ),
+              const SizedBox(width: Space.x2),
+              Flexible(
+                child: Text(
+                  context.isCompact
+                      ? 'Add a TMDB key for cast photos and logos'
+                      : 'Add a free TMDB key in Settings for cast photos, '
+                            'logos and better trailers',
+                  style: AppText.footnote.copyWith(color: AppColors.label),
                 ),
-                const SizedBox(width: Space.x2),
-                Flexible(
-                  child: Text(
-                    context.isCompact
-                        ? 'Add a TMDB key for cast photos and logos'
-                        : 'Add a free TMDB key in Settings for cast photos, '
-                              'logos and better trailers',
-                    style: AppText.footnote.copyWith(color: AppColors.label),
-                  ),
-                ),
-                const SizedBox(width: Space.x2),
-                const Icon(
-                  Icons.chevron_right_rounded,
-                  size: 18,
-                  color: AppColors.textDim,
-                ),
-              ],
-            ),
+              ),
+              const SizedBox(width: Space.x2),
+              const Icon(
+                Icons.chevron_right_rounded,
+                size: 18,
+                color: AppColors.textDim,
+              ),
+            ],
           ),
         ),
       ),

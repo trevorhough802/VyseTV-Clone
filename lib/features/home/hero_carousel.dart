@@ -8,6 +8,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:media_kit/media_kit.dart';
 import 'package:media_kit_video/media_kit_video.dart';
 
+import '../../core/diagnostics.dart';
 import '../../core/settings.dart';
 import '../../core/theme.dart';
 import '../../metadata/models.dart';
@@ -287,16 +288,27 @@ class _HeroCarouselState extends ConsumerState<HeroCarousel>
     final resolving = ref
         .read(youtubeTrailersProvider)
         .resolveFirst(_current.trailerYoutubeKeys);
+    // The slide can change before the delay below fires; don't let a lookup
+    // nobody awaits any more surface as an uncaught error.
+    resolving.ignore();
     // Let the backdrop breathe before the trailer takes over.
     _trailerDelay = Timer(const Duration(milliseconds: 1200), () async {
-      final stream = await resolving;
-      if (!mounted || token != _loadToken) return;
-      if (stream == null) return giveUp();
-      setState(() => _aspect = stream.aspectRatio);
-      final player = _ensurePlayer();
-      await openTrailer(player, stream, play: _active);
-      if (!mounted || token != _loadToken) return;
-      _prefetch();
+      try {
+        final stream = await resolving;
+        if (!mounted || token != _loadToken) return;
+        if (stream == null) return giveUp();
+        setState(() => _aspect = stream.aspectRatio);
+        final player = _ensurePlayer();
+        await openTrailer(player, stream, play: _active);
+        if (!mounted || token != _loadToken) return;
+        _prefetch();
+      } catch (e) {
+        // A lookup or open that throws used to escape the timer as an
+        // unhandled error and leave the slide frozen until the 20 second
+        // timeout: fall back to the backdrop countdown right away instead.
+        diag.warn('Trailers', 'Hero trailer could not play: $e');
+        giveUp();
+      }
     });
   }
 

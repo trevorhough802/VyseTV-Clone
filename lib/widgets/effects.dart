@@ -535,8 +535,19 @@ class RatingPill extends StatelessWidget {
 }
 
 /// Shared press/hover behaviour: lift on hover/focus, settle on press.
-class _Pressable extends StatefulWidget {
-  const _Pressable({required this.builder, required this.onTap, this.tooltip});
+///
+/// Also makes any custom tap target reachable with Tab, arrow keys and a
+/// TV remote's D-pad (Enter/Select activates it) and announces it as a
+/// button to screen readers, which a bare GestureDetector does not.
+class Pressable extends StatefulWidget {
+  const Pressable({
+    super.key,
+    required this.builder,
+    required this.onTap,
+    this.tooltip,
+    this.semanticLabel,
+    this.hotScale = 1.04,
+  });
   final Widget Function(bool hot, bool down) builder;
   final VoidCallback? onTap;
 
@@ -544,11 +555,19 @@ class _Pressable extends StatefulWidget {
   /// (TalkBack, Narrator).
   final String? tooltip;
 
+  /// Read by screen readers instead of the child's own text, without a
+  /// hover tooltip.
+  final String? semanticLabel;
+
+  /// Scale while hovered or focused. Wide targets like a search bar should
+  /// lift less than a small button.
+  final double hotScale;
+
   @override
-  State<_Pressable> createState() => _PressableState();
+  State<Pressable> createState() => _PressableState();
 }
 
-class _PressableState extends State<_Pressable> {
+class _PressableState extends State<Pressable> {
   bool _hot = false;
   bool _down = false;
 
@@ -560,7 +579,11 @@ class _PressableState extends State<_Pressable> {
       container: true,
       button: true,
       enabled: enabled,
-      label: widget.tooltip,
+      label: widget.semanticLabel ?? widget.tooltip,
+      excludeSemantics: widget.semanticLabel != null,
+      // Excluding the child's semantics drops its tap action too, so a
+      // screen reader's double tap needs it put back here.
+      onTap: widget.semanticLabel != null && enabled ? widget.onTap : null,
       child: out,
     );
     final tip = widget.tooltip;
@@ -592,7 +615,7 @@ class _PressableState extends State<_Pressable> {
         onTapUp: (_) => setState(() => _down = false),
         onTap: widget.onTap,
         child: AnimatedScale(
-          scale: _down ? 0.95 : (_hot ? 1.04 : 1),
+          scale: _down ? 0.95 : (_hot ? widget.hotScale : 1),
           duration: Motion.base,
           curve: Motion.emphasized,
           child: AnimatedOpacity(
@@ -621,7 +644,7 @@ class GlowButton extends StatelessWidget {
   final VoidCallback? onPressed;
 
   @override
-  Widget build(BuildContext context) => _Pressable(
+  Widget build(BuildContext context) => Pressable(
     onTap: onPressed,
     builder: (hot, _) => AnimatedContainer(
       duration: Motion.base,
@@ -708,7 +731,7 @@ class GlassButton extends StatelessWidget {
   final bool active;
 
   @override
-  Widget build(BuildContext context) => _Pressable(
+  Widget build(BuildContext context) => Pressable(
     onTap: onPressed,
     tooltip: label == null ? tooltip : null,
     builder: (hot, _) => AnimatedContainer(
