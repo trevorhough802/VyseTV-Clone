@@ -96,10 +96,24 @@ final personProvider = FutureProvider.family<Person, String>((ref, id) {
 /// with details loaded so we have logos and trailer keys.
 final heroItemsProvider = FutureProvider<List<MediaDetails>>((ref) async {
   final p = ref.watch(metadataProvider);
+  // A failing list (one endpoint down or timing out) still leaves a hero
+  // made of the other kind; only when both fail does the hero error.
+  Object? firstError;
+  StackTrace? firstStack;
+  Future<List<MediaItem>> trending(MediaType t) =>
+      p.catalog(t, CatalogKind.trending).catchError((Object e, StackTrace st) {
+        firstError ??= e;
+        firstStack ??= st;
+        diag.warn('Hero', 'Trending ${t.name} failed: $e');
+        return <MediaItem>[];
+      });
   final lists = await Future.wait([
-    p.catalog(MediaType.movie, CatalogKind.trending),
-    p.catalog(MediaType.series, CatalogKind.trending),
+    trending(MediaType.movie),
+    trending(MediaType.series),
   ]);
+  if (lists.every((l) => l.isEmpty) && firstError != null) {
+    Error.throwWithStackTrace(firstError!, firstStack!);
+  }
   final picks = <MediaItem>[];
   for (var i = 0; picks.length < 8 && i < 20; i++) {
     for (final l in lists) {
