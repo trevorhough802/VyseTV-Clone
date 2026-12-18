@@ -61,11 +61,31 @@ class CinemetaClient implements MetadataProvider {
     Map<String, String> extra = const {},
   ]) async {
     final j = await _get('/catalog/${type.stremio}/$id${_extra(extra)}.json');
+    // One broken entry (no id, odd field types) shouldn't blank a whole
+    // row or search, so malformed metas are skipped rather than thrown.
     return [
       for (final m in (j['metas'] as List? ?? const []))
-        _item((m as Map).cast<String, dynamic>(), type),
+        if (m is Map) ?_tryItem(m.cast<String, dynamic>(), type),
     ];
   }
+
+  static MediaItem? _tryItem(Map<String, dynamic> m, MediaType fallback) {
+    try {
+      return _item(m, fallback);
+    } catch (_) {
+      return null;
+    }
+  }
+
+  /// [v] when it's a non-empty string, else null.
+  static String? _str(Object? v) => v is String && v.isNotEmpty ? v : null;
+
+  /// The strings in [v] when it's a list, skipping anything else.
+  static List<String> _strings(Object? v) => [
+    if (v is List)
+      for (final x in v)
+        if (x is String && x.isNotEmpty) x,
+  ];
 
   static int? _year(Map<String, dynamic> m) {
     final r = (m['year'] ?? m['releaseInfo'])?.toString();
@@ -73,23 +93,24 @@ class CinemetaClient implements MetadataProvider {
     return int.tryParse(r.substring(0, 4));
   }
 
-  static String? _img(String? url) => (url == null || url.isEmpty) ? null : url;
+  static String? _img(Object? url) => _str(url);
 
   static MediaItem _item(Map<String, dynamic> m, MediaType fallback) {
-    final id = (m['imdb_id'] ?? m['id']) as String;
+    final id = _str(m['imdb_id']) ?? _str(m['id']);
+    if (id == null) throw const FormatException('Cinemeta meta without an id');
+    final type = _str(m['type']);
     return MediaItem(
       id: id,
-      type: m['type'] == null ? fallback : MediaType.parse(m['type'] as String),
-      title: (m['name'] ?? '') as String,
+      type: type == null ? fallback : MediaType.parse(type),
+      title: _str(m['name']) ?? '',
       imdbId: id.startsWith('tt') ? id : null,
-      overview: m['description'] as String?,
-      posterUrl: _img(m['poster'] as String?),
-      backdropUrl: _img(m['background'] as String?),
-      logoUrl: _img(m['logo'] as String?),
+      overview: _str(m['description']),
+      posterUrl: _img(m['poster']),
+      backdropUrl: _img(m['background']),
+      logoUrl: _img(m['logo']),
       year: _year(m),
       rating: double.tryParse('${m['imdbRating'] ?? ''}'),
-      genres:
-          ((m['genres'] ?? m['genre']) as List?)?.cast<String>() ?? const [],
+      genres: _strings(m['genres'] ?? m['genre']),
     );
   }
 
@@ -161,34 +182,32 @@ class CinemetaClient implements MetadataProvider {
     final cast = extras != null
         ? [
             for (final c in extras)
-              CastMember(
-                name: (c as Map)['name'] as String,
-                character: c['character'] as String?,
-                photoUrl: _img(c['photo'] as String?),
-              ),
+              if (c is Map && _str(c['name']) != null)
+                CastMember(
+                  name: _str(c['name'])!,
+                  character: _str(c['character']),
+                  photoUrl: _img(c['photo']),
+                ),
           ]
-        : [
-            for (final n in (m['cast'] as List? ?? const []))
-              CastMember(name: n as String),
-          ];
+        : [for (final n in _strings(m['cast'])) CastMember(name: n)];
 
     final trailers = <String>[
       for (final t in (m['trailerStreams'] as List? ?? const []))
-        if ((t as Map)['ytId'] != null) t['ytId'] as String,
+        if (t is Map && _str(t['ytId']) != null) _str(t['ytId'])!,
       for (final t in (m['trailers'] as List? ?? const []))
-        if ((t as Map)['source'] != null) t['source'] as String,
+        if (t is Map && _str(t['source']) != null) _str(t['source'])!,
     ];
 
     final episodes =
         [
           for (final v in (m['videos'] as List? ?? const []))
-            if ((v as Map)['season'] != null && (v['season'] as num) > 0)
+            if (v is Map && v['season'] is num && (v['season'] as num) > 0)
               Episode(
                 season: (v['season'] as num).toInt(),
-                episode: ((v['episode'] ?? v['number'] ?? 0) as num).toInt(),
-                title: (v['name'] ?? v['title'] ?? 'Episode') as String,
-                overview: (v['overview'] ?? v['description']) as String?,
-                stillUrl: _img(v['thumbnail'] as String?),
+                episode: _episodeNumber(v),
+                title: _str(v['name']) ?? _str(v['title']) ?? 'Episode',
+                overview: _str(v['overview']) ?? _str(v['description']),
+                stillUrl: _img(v['thumbnail']),
                 airDate: DateTime.tryParse('${v['released'] ?? ''}'),
               ),
         ]..sort(
@@ -205,9 +224,9 @@ class CinemetaClient implements MetadataProvider {
       runtime: int.tryParse(
         RegExp(r'\d+').firstMatch('${m['runtime'] ?? ''}')?.group(0) ?? '',
       ),
-      releaseDate: m['released'] as String?,
+      releaseDate: _str(m['released']),
       cast: cast,
-      directors: (m['director'] as List?)?.cast<String>() ?? const [],
+      directors: _strings(m['director']),
       trailerYoutubeKeys: trailers.toSet().toList(),
       seasons: [
         for (final s in seasonNumbers)
@@ -221,6 +240,12 @@ class CinemetaClient implements MetadataProvider {
       lastAired: aired.last,
       nextAired: aired.next,
     );
+  }
+
+  static int _episodeNumber(Map v) {
+    final n = v['episode'] ?? v['number'];
+    if (n is num) return n.toInt();
+    return int.tryParse('${n ?? ''}') ?? 0;
   }
 
   @override

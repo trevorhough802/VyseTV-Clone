@@ -84,6 +84,9 @@ class _SimplePlayerControlsState extends State<SimplePlayerControls> {
   Widget build(BuildContext context) {
     return MouseRegion(
       onHover: (_) => _poke(),
+      // The pointer fades away with the controls so it doesn't sit on top
+      // of the picture.
+      cursor: _visible ? MouseCursor.defer : SystemMouseCursors.none,
       child: GestureDetector(
         behavior: HitTestBehavior.opaque,
         onTap: () {
@@ -99,135 +102,143 @@ class _SimplePlayerControlsState extends State<SimplePlayerControls> {
         child: AnimatedOpacity(
           opacity: _visible ? 1 : 0,
           duration: const Duration(milliseconds: 250),
-          child: Stack(
-            children: [
-              Center(
-                child: StreamBuilder<bool>(
-                  stream: _p.stream.buffering,
-                  initialData: _p.state.buffering,
-                  builder: (_, s) => s.data == true
-                      ? const CircularProgressIndicator()
-                      : const SizedBox.shrink(),
-                ),
-              ),
-              Positioned(
-                left: 0,
-                right: 0,
-                bottom: 0,
-                child: DecoratedBox(
-                  decoration: const BoxDecoration(
-                    gradient: LinearGradient(
-                      begin: Alignment.bottomCenter,
-                      end: Alignment.topCenter,
-                      colors: [Colors.black87, Colors.transparent],
-                    ),
+          // While hidden, a click anywhere (even where Mute or Full screen
+          // sits) only wakes the controls and toggles playback; it must not
+          // silently press an invisible button.
+          child: IgnorePointer(
+            ignoring: !_visible,
+            child: Stack(
+              children: [
+                Center(
+                  child: StreamBuilder<bool>(
+                    stream: _p.stream.buffering,
+                    initialData: _p.state.buffering,
+                    builder: (_, s) => s.data == true
+                        ? const CircularProgressIndicator()
+                        : const SizedBox.shrink(),
                   ),
-                  child: Padding(
-                    padding: const EdgeInsets.fromLTRB(12, 24, 12, 8),
-                    child: StreamBuilder<Duration>(
-                      stream: _p.stream.position,
-                      initialData: _p.state.position,
-                      builder: (_, snap) {
-                        final pos = snap.data ?? Duration.zero;
-                        final dur = _p.state.duration;
-                        final max = dur.inMilliseconds.toDouble().clamp(
-                          1.0,
-                          double.infinity,
-                        );
-                        return Row(
-                          children: [
-                            StreamBuilder<bool>(
-                              stream: _p.stream.playing,
-                              initialData: _p.state.playing,
-                              builder: (_, s) => IconButton(
-                                tooltip: s.data == true ? 'Pause' : 'Play',
-                                onPressed: () {
-                                  _poke();
-                                  _p.playOrPause();
-                                },
-                                icon: Icon(
-                                  s.data == true
-                                      ? Icons.pause_rounded
-                                      : Icons.play_arrow_rounded,
-                                ),
-                              ),
-                            ),
-                            Text(
-                              formatDuration(pos),
-                              style: const TextStyle(fontSize: 12),
-                            ),
-                            Expanded(
-                              child: SliderTheme(
-                                data: SliderTheme.of(context).copyWith(
-                                  activeTrackColor: AppColors.violet,
-                                  thumbColor: Colors.white,
-                                  trackHeight: 3,
-                                ),
-                                child: Slider(
-                                  max: max,
-                                  semanticFormatterCallback: (v) =>
-                                      '${formatDuration(Duration(milliseconds: v.round()))}'
-                                      ' of ${formatDuration(dur)}',
-                                  value:
-                                      (_dragValue ??
-                                              pos.inMilliseconds.toDouble())
-                                          .clamp(0, max),
-                                  onChanged: (v) {
+                ),
+                Positioned(
+                  left: 0,
+                  right: 0,
+                  bottom: 0,
+                  child: DecoratedBox(
+                    decoration: const BoxDecoration(
+                      gradient: LinearGradient(
+                        begin: Alignment.bottomCenter,
+                        end: Alignment.topCenter,
+                        colors: [Colors.black87, Colors.transparent],
+                      ),
+                    ),
+                    child: Padding(
+                      padding: const EdgeInsets.fromLTRB(12, 24, 12, 8),
+                      child: StreamBuilder<Duration>(
+                        stream: _p.stream.position,
+                        initialData: _p.state.position,
+                        builder: (_, snap) {
+                          final pos = snap.data ?? Duration.zero;
+                          final dur = _p.state.duration;
+                          final max = dur.inMilliseconds.toDouble().clamp(
+                            1.0,
+                            double.infinity,
+                          );
+                          return Row(
+                            children: [
+                              StreamBuilder<bool>(
+                                stream: _p.stream.playing,
+                                initialData: _p.state.playing,
+                                builder: (_, s) => IconButton(
+                                  tooltip: s.data == true ? 'Pause' : 'Play',
+                                  onPressed: () {
                                     _poke();
-                                    setState(() => _dragValue = v);
+                                    _p.playOrPause();
                                   },
-                                  onChangeEnd: (v) {
-                                    _p.seek(Duration(milliseconds: v.round()));
-                                    setState(() => _dragValue = null);
+                                  icon: Icon(
+                                    s.data == true
+                                        ? Icons.pause_rounded
+                                        : Icons.play_arrow_rounded,
+                                  ),
+                                ),
+                              ),
+                              Text(
+                                formatDuration(pos),
+                                style: const TextStyle(fontSize: 12),
+                              ),
+                              Expanded(
+                                child: SliderTheme(
+                                  data: SliderTheme.of(context).copyWith(
+                                    activeTrackColor: AppColors.violet,
+                                    thumbColor: Colors.white,
+                                    trackHeight: 3,
+                                  ),
+                                  child: Slider(
+                                    max: max,
+                                    semanticFormatterCallback: (v) =>
+                                        '${formatDuration(Duration(milliseconds: v.round()))}'
+                                        ' of ${formatDuration(dur)}',
+                                    value:
+                                        (_dragValue ??
+                                                pos.inMilliseconds.toDouble())
+                                            .clamp(0, max),
+                                    onChanged: (v) {
+                                      _poke();
+                                      setState(() => _dragValue = v);
+                                    },
+                                    onChangeEnd: (v) {
+                                      _p.seek(
+                                        Duration(milliseconds: v.round()),
+                                      );
+                                      setState(() => _dragValue = null);
+                                    },
+                                  ),
+                                ),
+                              ),
+                              Text(
+                                formatDuration(dur),
+                                style: const TextStyle(fontSize: 12),
+                              ),
+                              StreamBuilder<double>(
+                                stream: _p.stream.volume,
+                                initialData: _p.state.volume,
+                                builder: (_, s) => IconButton(
+                                  tooltip: (s.data ?? 100) > 0
+                                      ? 'Mute'
+                                      : 'Unmute',
+                                  onPressed: () {
+                                    _poke();
+                                    _p.setVolume((s.data ?? 100) > 0 ? 0 : 100);
                                   },
+                                  icon: Icon(
+                                    (s.data ?? 100) > 0
+                                        ? Icons.volume_up_rounded
+                                        : Icons.volume_off_rounded,
+                                  ),
                                 ),
                               ),
-                            ),
-                            Text(
-                              formatDuration(dur),
-                              style: const TextStyle(fontSize: 12),
-                            ),
-                            StreamBuilder<double>(
-                              stream: _p.stream.volume,
-                              initialData: _p.state.volume,
-                              builder: (_, s) => IconButton(
-                                tooltip: (s.data ?? 100) > 0
-                                    ? 'Mute'
-                                    : 'Unmute',
-                                onPressed: () {
-                                  _poke();
-                                  _p.setVolume((s.data ?? 100) > 0 ? 0 : 100);
-                                },
-                                icon: Icon(
-                                  (s.data ?? 100) > 0
-                                      ? Icons.volume_up_rounded
-                                      : Icons.volume_off_rounded,
+                              if (widget.onFullscreen != null)
+                                IconButton(
+                                  tooltip: widget.fullscreen
+                                      ? 'Exit full screen (F)'
+                                      : 'Full screen (F)',
+                                  onPressed: () {
+                                    _poke();
+                                    widget.onFullscreen!();
+                                  },
+                                  icon: Icon(
+                                    widget.fullscreen
+                                        ? Icons.fullscreen_exit_rounded
+                                        : Icons.fullscreen_rounded,
+                                  ),
                                 ),
-                              ),
-                            ),
-                            if (widget.onFullscreen != null)
-                              IconButton(
-                                tooltip: widget.fullscreen
-                                    ? 'Exit full screen (F)'
-                                    : 'Full screen (F)',
-                                onPressed: () {
-                                  _poke();
-                                  widget.onFullscreen!();
-                                },
-                                icon: Icon(
-                                  widget.fullscreen
-                                      ? Icons.fullscreen_exit_rounded
-                                      : Icons.fullscreen_rounded,
-                                ),
-                              ),
-                          ],
-                        );
-                      },
+                            ],
+                          );
+                        },
+                      ),
                     ),
                   ),
                 ),
-              ),
-            ],
+              ],
+            ),
           ),
         ),
       ),

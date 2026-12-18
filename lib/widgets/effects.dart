@@ -6,6 +6,7 @@ import 'package:flutter_animate/flutter_animate.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:shimmer/shimmer.dart';
 
+import '../core/friendly_error.dart';
 import '../core/theme.dart';
 
 /// The canvas behind every page: deep blue-black, a slow aurora of the
@@ -797,46 +798,52 @@ class ErrorView extends StatelessWidget {
   final Object error;
   final VoidCallback? onRetry;
 
-  @override
-  Widget build(BuildContext context) => Center(
-    child: Padding(
-      padding: const EdgeInsets.all(24),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          const Icon(
-            Icons.wifi_off_rounded,
-            size: 40,
-            color: AppColors.textFaint,
-          ),
-          const SizedBox(height: Space.x3),
-          Text(
-            _friendly(error),
-            textAlign: TextAlign.center,
-            style: AppText.callout.copyWith(color: AppColors.textDim),
-          ),
-          if (onRetry != null) ...[
-            const SizedBox(height: 12),
-            TextButton.icon(
-              onPressed: onRetry,
-              icon: const Icon(Icons.refresh_rounded),
-              label: const Text('Try again'),
-            ),
-          ],
-        ],
-      ),
-    ),
-  );
+  static IconData _icon(ErrorKind k) => switch (k) {
+    ErrorKind.offline => Icons.wifi_off_rounded,
+    ErrorKind.timeout => Icons.hourglass_empty_rounded,
+    ErrorKind.auth => Icons.key_off_rounded,
+    ErrorKind.notFound => Icons.search_off_rounded,
+    ErrorKind.server => Icons.cloud_off_rounded,
+    ErrorKind.data || ErrorKind.other => Icons.error_outline_rounded,
+  };
 
-  static String _friendly(Object e) {
-    final s = e.toString();
-    if (s.contains('401')) {
-      return 'The TMDB key was rejected. Check it in Settings.';
-    }
-    if (s.contains('SocketException') || s.contains('connection')) {
-      return 'Could not reach the server. Check your connection.';
-    }
-    return s.replaceFirst('Bad state: ', '');
+  @override
+  Widget build(BuildContext context) {
+    final f = describeError(error);
+    return Center(
+      child: Padding(
+        padding: const EdgeInsets.all(24),
+        child: Semantics(
+          liveRegion: true,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              ExcludeSemantics(
+                child: Icon(
+                  _icon(f.kind),
+                  size: 40,
+                  color: AppColors.textFaint,
+                ),
+              ),
+              const SizedBox(height: Space.x3),
+              Text(
+                f.message,
+                textAlign: TextAlign.center,
+                style: AppText.callout.copyWith(color: AppColors.textDim),
+              ),
+              if (onRetry != null) ...[
+                const SizedBox(height: 12),
+                TextButton.icon(
+                  onPressed: onRetry,
+                  icon: const Icon(Icons.refresh_rounded),
+                  label: const Text('Try again'),
+                ),
+              ],
+            ],
+          ),
+        ),
+      ),
+    );
   }
 }
 

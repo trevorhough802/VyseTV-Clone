@@ -68,8 +68,12 @@ final detailsProvider = FutureProvider.family<MediaDetails, DetailsArgs>((
 ) async {
   final p = ref.watch(metadataProvider);
   if (p is TmdbClient && !a.id.startsWith('tmdb:')) {
-    final found = await p.findByImdb(a.id);
+    final found = a.id.startsWith('tt') ? await p.findByImdb(a.id) : null;
     if (found != null) return p.details(found.type, found.id);
+    throw StateError(
+      'TMDB doesn\'t list this title. Switch the catalog to Cinemeta in '
+      'Settings to open it.',
+    );
   }
   if (p is CinemetaClient && !a.id.startsWith('tt')) {
     throw StateError(
