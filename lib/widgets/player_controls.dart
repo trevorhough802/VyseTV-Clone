@@ -101,6 +101,9 @@ class _SimplePlayerControlsState extends State<SimplePlayerControls> {
   Widget build(BuildContext context) {
     return MouseRegion(
       onHover: (_) => _poke(),
+      // The pointer fades away with the controls so it doesn't sit on top
+      // of the picture.
+      cursor: _visible ? MouseCursor.defer : SystemMouseCursors.none,
       child: GestureDetector(
         behavior: HitTestBehavior.opaque,
         onTap: () {
