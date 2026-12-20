@@ -89,7 +89,12 @@ class DiscordPresence {
     bool force = false,
   }) {
     final client = _client;
-    if (client == null) return;
+    if (client == null) {
+      // Turned off (or the client id removed) mid-playback: take down the
+      // presence that is already showing instead of leaving it stale.
+      _retire();
+      return;
+    }
     final key = '${request.hashCode}|$playing|${duration.inSeconds}';
     final since = DateTime.now().difference(_lastSent);
     if (!force && key == _lastKey && since < const Duration(seconds: 30)) {
@@ -116,6 +121,16 @@ class DiscordPresence {
         ),
       );
     });
+  }
+
+  void _retire() {
+    final old = _ipc;
+    if (old == null) return;
+    _ipc = null;
+    _pending?.cancel();
+    _lastKey = null;
+    old.setActivity(null);
+    old.close();
   }
 
   void clear() {

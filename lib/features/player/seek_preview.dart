@@ -21,6 +21,7 @@ class SeekPreview {
   Player? _player;
   VideoController? _video;
   Timer? _throttle;
+  StreamSubscription<int?>? _widthSub;
   Duration? _pending;
   bool _seeking = false;
   bool _disposed = false;
@@ -84,7 +85,8 @@ class SeekPreview {
         Media(stream.url, httpHeaders: stream.headers),
         play: false,
       );
-      player.stream.width.listen((w) {
+      if (_disposed) return;
+      _widthSub = player.stream.width.listen((w) {
         if ((w ?? 0) > 0 && !_disposed) ready.value = true;
       });
     } catch (e) {
@@ -121,6 +123,7 @@ class SeekPreview {
   void dispose() {
     _disposed = true;
     _throttle?.cancel();
+    _widthSub?.cancel();
     _player?.dispose();
     ready.dispose();
   }
