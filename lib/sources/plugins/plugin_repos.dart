@@ -227,8 +227,19 @@ class PluginReposNotifier extends Notifier<List<PluginRepo>> {
     }
   }
 
-  Future<void> remove(PluginRepo repo) async {
+  /// Removes [repo] and returns the position it had (-1 if absent).
+  Future<int> remove(PluginRepo repo) async {
+    final i = state.indexWhere((r) => r.url == repo.url);
     state = state.where((r) => r.url != repo.url).toList();
+    await _save();
+    return i;
+  }
+
+  /// Puts back a repository that [remove] took out, at [index] when
+  /// possible, without fetching it again.
+  Future<void> restore(PluginRepo repo, int index) async {
+    if (state.any((r) => r.url == repo.url)) return;
+    state = [...state]..insert(index.clamp(0, state.length), repo);
     await _save();
   }
 

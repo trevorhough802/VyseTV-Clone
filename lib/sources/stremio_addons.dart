@@ -373,8 +373,19 @@ class AddonsNotifier extends Notifier<List<AddonManifest>> {
     return m;
   }
 
-  Future<void> remove(AddonManifest m) async {
+  /// Removes [m] and returns the position it had (-1 if absent), so an
+  /// undo can [restore] it in place.
+  Future<int> remove(AddonManifest m) async {
+    final i = state.indexWhere((a) => a.transportUrl == m.transportUrl);
     state = state.where((a) => a.transportUrl != m.transportUrl).toList();
+    await _save();
+    return i;
+  }
+
+  /// Puts back an addon that [remove] took out, at [index] when possible.
+  Future<void> restore(AddonManifest m, int index) async {
+    if (state.any((a) => a.transportUrl == m.transportUrl)) return;
+    state = [...state]..insert(index.clamp(0, state.length), m);
     await _save();
   }
 

@@ -28,7 +28,8 @@ class _AddonsSectionState extends ConsumerState<AddonsSection> {
 
   Future<void> _install() async {
     final v = _url.text.trim();
-    if (v.isEmpty) return;
+    // Enter can still submit while the spinner shows; one fetch at a time.
+    if (v.isEmpty || _busy) return;
     setState(() {
       _busy = true;
       _error = null;
@@ -50,6 +51,13 @@ class _AddonsSectionState extends ConsumerState<AddonsSection> {
     } finally {
       if (mounted) setState(() => _busy = false);
     }
+  }
+
+  Future<void> _remove(AddonManifest a) async {
+    final n = ref.read(addonsProvider.notifier);
+    final at = await n.remove(a);
+    if (!mounted || at < 0) return;
+    showRemovedSnack(context, a.name, onUndo: () => n.restore(a, at));
   }
 
   @override
@@ -148,16 +156,19 @@ class _AddonsSectionState extends ConsumerState<AddonsSection> {
                     trailing: Row(
                       mainAxisSize: MainAxisSize.min,
                       children: [
-                        Switch(
-                          value: a.enabled,
-                          onChanged: (v) => n.setEnabled(a, v),
+                        Semantics(
+                          label: 'Use ${a.name} for streams',
+                          child: Switch(
+                            value: a.enabled,
+                            onChanged: (v) => n.setEnabled(a, v),
+                          ),
                         ),
                         RowMenu(
                           actions: [
                             (
                               'Remove',
                               Icons.delete_outline_rounded,
-                              () => n.remove(a),
+                              () => _remove(a),
                             ),
                           ],
                         ),
