@@ -30,12 +30,30 @@ enum SortMode {
       case SortMode.oldest:
         out.sort((a, b) => (a.year ?? 9999).compareTo(b.year ?? 9999));
       case SortMode.title:
-        out.sort(
-          (a, b) => a.title.toLowerCase().compareTo(b.title.toLowerCase()),
-        );
+        out.sort(compareTitles);
     }
     return out;
   }
+}
+
+final _leadingArticle = RegExp(r'^(the|a|an)\s+', caseSensitive: false);
+final _leadingPunctuation = RegExp(r'^[^\p{L}\p{N}]+', unicode: true);
+
+/// How a title files in an A–Z list, like a library shelf: case is
+/// ignored, and a leading "The", "A" or "An" and leading punctuation
+/// don't count ("The Batman" files under B, "'71" under 7).
+String titleSortKey(String title) {
+  var t = title.trim().replaceFirst(_leadingPunctuation, '');
+  final rest = t.replaceFirst(_leadingArticle, '');
+  // Keep titles that are only an article ("A") as they are.
+  if (rest.isNotEmpty) t = rest;
+  return t.toLowerCase();
+}
+
+/// A–Z comparison for [MediaItem]s using [titleSortKey], then year.
+int compareTitles(MediaItem a, MediaItem b) {
+  final c = titleSortKey(a.title).compareTo(titleSortKey(b.title));
+  return c != 0 ? c : (a.year ?? 0).compareTo(b.year ?? 0);
 }
 
 /// Common interface over TMDB and Cinemeta so the UI never cares which one

@@ -66,19 +66,37 @@ class ProfileAvatar extends StatelessWidget {
   }
 }
 
+/// Asks for [p]'s PIN when it has one. Returns true when the profile may
+/// be opened (no PIN, or the right PIN was entered).
+Future<bool> confirmProfilePin(BuildContext context, Profile p) async {
+  if (!p.locked) return true;
+  final ok = await showDialog<bool>(
+    context: context,
+    barrierColor: Colors.black.withValues(alpha: 0.6),
+    builder: (_) => _PinDialog(profile: p),
+  );
+  return ok == true && context.mounted;
+}
+
 /// Full-screen "Who's watching?". At launch ([launch] true) it can't be
-/// dismissed without choosing; opened from the toolbar it can.
+/// dismissed without choosing; opened from the toolbar it can. With
+/// [manage] it opens straight into editing (from Settings → Profiles).
 class ProfilePickerPage extends ConsumerStatefulWidget {
-  const ProfilePickerPage({super.key, this.launch = false});
+  const ProfilePickerPage({
+    super.key,
+    this.launch = false,
+    this.manage = false,
+  });
 
   final bool launch;
+  final bool manage;
 
   @override
   ConsumerState<ProfilePickerPage> createState() => _ProfilePickerPageState();
 }
 
 class _ProfilePickerPageState extends ConsumerState<ProfilePickerPage> {
-  bool _managing = false;
+  late bool _managing = widget.manage;
 
   /// Asks for [p]'s PIN when it has one. The active profile only needs it
   /// at launch, so whoever is already watching isn't asked again.
@@ -87,12 +105,7 @@ class _ProfilePickerPageState extends ConsumerState<ProfilePickerPage> {
     if (!widget.launch && p.id == ref.read(currentProfileIdProvider)) {
       return true;
     }
-    final ok = await showDialog<bool>(
-      context: context,
-      barrierColor: Colors.black.withValues(alpha: 0.6),
-      builder: (_) => _PinDialog(profile: p),
-    );
-    return ok == true && mounted;
+    return await confirmProfilePin(context, p) && mounted;
   }
 
   Future<void> _choose(Profile p) async {
