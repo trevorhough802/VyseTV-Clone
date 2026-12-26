@@ -97,16 +97,28 @@ class NetImage extends StatelessWidget {
 /// Poster tile. On hover or focus it lifts toward the viewer with a soft
 /// shadow, a gentle tilt and a moving highlight, and reveals its title.
 class PosterCard extends ConsumerStatefulWidget {
-  const PosterCard({super.key, required this.item, this.width = 160});
+  const PosterCard({
+    super.key,
+    required this.item,
+    this.width = 160,
+    this.onOpen,
+  });
   final MediaItem item;
   final double width;
+
+  /// Called just before the title's page opens.
+  final VoidCallback? onOpen;
 
   @override
   ConsumerState<PosterCard> createState() => _PosterCardState();
 }
 
 class _PosterCardState extends ConsumerState<PosterCard> {
-  bool _hot = false;
+  // Hover and keyboard focus are tracked apart, so moving the mouse off a
+  // focused card doesn't drop its highlight.
+  bool _hover = false;
+  bool _focus = false;
+  bool get _hot => _hover || _focus;
   bool _down = false;
 
   /// Pointer position over the card, -1..1; a notifier so moving the mouse
@@ -119,10 +131,21 @@ class _PosterCardState extends ConsumerState<PosterCard> {
     super.dispose();
   }
 
-  void _setHot(bool v) {
-    if (v == _hot) return;
-    setState(() => _hot = v);
+  void _open() {
+    widget.onOpen?.call();
+    context.openTitle(widget.item);
+  }
+
+  void _setHover(bool v) {
+    if (v == _hover) return;
+    setState(() => _hover = v);
+    // Tilt follows the pointer only.
     if (!v) _tilt.value = Offset.zero;
+  }
+
+  void _setFocus(bool v) {
+    if (v == _focus) return;
+    setState(() => _focus = v);
   }
 
   @override
@@ -287,11 +310,11 @@ class _PosterCardState extends ConsumerState<PosterCard> {
       child: RepaintBoundary(
         child: FocusableActionDetector(
           mouseCursor: SystemMouseCursors.click,
-          onShowHoverHighlight: _setHot,
-          onShowFocusHighlight: _setHot,
+          onShowHoverHighlight: _setHover,
+          onShowFocusHighlight: _setFocus,
           actions: {
             ActivateIntent: CallbackAction<ActivateIntent>(
-              onInvoke: (_) => context.openTitle(item),
+              onInvoke: (_) => _open(),
             ),
           },
           child: MouseRegion(
@@ -304,7 +327,7 @@ class _PosterCardState extends ConsumerState<PosterCard> {
               );
             },
             child: GestureDetector(
-              onTap: () => context.openTitle(item),
+              onTap: _open,
               onTapDown: (_) => setState(() => _down = true),
               onTapUp: (_) => setState(() => _down = false),
               onTapCancel: () => setState(() => _down = false),
@@ -548,7 +571,13 @@ class _RankNumeral extends StatelessWidget {
 
 /// Responsive poster grid used by Discover, Search and Library.
 class PosterGrid extends StatelessWidget {
-  const PosterGrid({super.key, required this.items, this.controller});
+  const PosterGrid({
+    super.key,
+    required this.items,
+    this.controller,
+    this.onOpen,
+  });
+  final VoidCallback? onOpen;
   final List<MediaItem> items;
   final ScrollController? controller;
 
@@ -569,8 +598,11 @@ class PosterGrid extends StatelessWidget {
         itemCount: items.length,
         itemBuilder: (_, i) =>
             LayoutBuilder(
-                  builder: (_, c) =>
-                      PosterCard(item: items[i], width: c.maxWidth),
+                  builder: (_, c) => PosterCard(
+                    item: items[i],
+                    width: c.maxWidth,
+                    onOpen: onOpen,
+                  ),
                 )
                 .animate()
                 .fadeIn(
@@ -582,4 +614,28 @@ class PosterGrid extends StatelessWidget {
       ),
     );
   }
+}
+
+/// Placeholder shaped like a [PosterGrid] while its titles load.
+class PosterGridSkeleton extends StatelessWidget {
+  const PosterGridSkeleton({super.key, this.count = 12});
+  final int count;
+
+  @override
+  Widget build(BuildContext context) => SliverPadding(
+    padding: EdgeInsets.symmetric(
+      horizontal: context.gutter,
+      vertical: Space.x2,
+    ),
+    sliver: SliverGrid.builder(
+      gridDelegate: SliverGridDelegateWithMaxCrossAxisExtent(
+        maxCrossAxisExtent: context.isCompact ? 124 : 184,
+        childAspectRatio: 2 / 3,
+        mainAxisSpacing: Space.x6,
+        crossAxisSpacing: Space.x4,
+      ),
+      itemCount: count,
+      itemBuilder: (_, _) => const Skeleton(radius: Radii.card),
+    ),
+  );
 }

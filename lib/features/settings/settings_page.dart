@@ -759,7 +759,9 @@ class _SidebarItem extends ConsumerStatefulWidget {
 }
 
 class _SidebarItemState extends ConsumerState<_SidebarItem> {
-  bool _hot = false;
+  bool _hover = false;
+  bool _focus = false;
+  bool get _hot => _hover || _focus;
 
   @override
   Widget build(BuildContext context) {
@@ -768,8 +770,8 @@ class _SidebarItemState extends ConsumerState<_SidebarItem> {
     final status = c.status?.call(ref);
     return FocusableActionDetector(
       mouseCursor: SystemMouseCursors.click,
-      onShowHoverHighlight: (v) => setState(() => _hot = v),
-      onShowFocusHighlight: (v) => setState(() => _hot = v),
+      onShowHoverHighlight: (v) => setState(() => _hover = v),
+      onShowFocusHighlight: (v) => setState(() => _focus = v),
       actions: {
         ActivateIntent: CallbackAction<ActivateIntent>(
           onInvoke: (_) => widget.onTap(),

@@ -27,7 +27,11 @@ class Pill extends StatefulWidget {
 }
 
 class _PillState extends State<Pill> {
-  bool _hot = false;
+  // Hover and keyboard focus are tracked apart, so moving the mouse off
+  // a focused item doesn't drop its highlight.
+  bool _hover = false;
+  bool _focus = false;
+  bool get _hot => _hover || _focus;
   bool _down = false;
 
   @override
@@ -42,8 +46,8 @@ class _PillState extends State<Pill> {
       enabled: widget.onTap != null,
       child: FocusableActionDetector(
         mouseCursor: SystemMouseCursors.click,
-        onShowHoverHighlight: (v) => setState(() => _hot = v),
-        onShowFocusHighlight: (v) => setState(() => _hot = v),
+        onShowHoverHighlight: (v) => setState(() => _hover = v),
+        onShowFocusHighlight: (v) => setState(() => _focus = v),
         actions: {
           ActivateIntent: CallbackAction<ActivateIntent>(
             onInvoke: (_) => widget.onTap?.call(),
@@ -319,4 +323,69 @@ class AccentLine extends StatelessWidget {
       ],
     ),
   );
+}
+
+/// Text clamped to [collapsedLines]. "Read more" only appears when the text
+/// is actually cut off, and expanding animates the height. With null lines
+/// the text is always shown in full.
+class ExpandableText extends StatefulWidget {
+  const ExpandableText(
+    this.text, {
+    super.key,
+    required this.collapsedLines,
+    this.style,
+  });
+  final String text;
+  final int? collapsedLines;
+  final TextStyle? style;
+
+  @override
+  State<ExpandableText> createState() => _ExpandableTextState();
+}
+
+class _ExpandableTextState extends State<ExpandableText> {
+  bool _expanded = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final lines = widget.collapsedLines;
+    if (lines == null) return Text(widget.text, style: widget.style);
+    return LayoutBuilder(
+      builder: (context, c) {
+        final painter = TextPainter(
+          text: TextSpan(
+            text: widget.text,
+            style: DefaultTextStyle.of(context).style.merge(widget.style),
+          ),
+          maxLines: lines,
+          textDirection: Directionality.of(context),
+          textScaler: MediaQuery.textScalerOf(context),
+        )..layout(maxWidth: c.maxWidth);
+        final overflows = painter.didExceedMaxLines;
+        painter.dispose();
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            AnimatedSize(
+              duration: Motion.base,
+              curve: Motion.emphasized,
+              alignment: Alignment.topCenter,
+              child: Text(
+                widget.text,
+                maxLines: _expanded ? null : lines,
+                overflow: _expanded ? null : TextOverflow.fade,
+                style: widget.style,
+              ),
+            ),
+            if (overflows)
+              TextButton(
+                onPressed: () => setState(() => _expanded = !_expanded),
+                child: Text(_expanded ? 'Show less' : 'Read more'),
+              ),
+          ],
+        );
+      },
+    );
+  }
 }

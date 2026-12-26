@@ -262,7 +262,9 @@ class _ProfileTile extends StatefulWidget {
 }
 
 class _ProfileTileState extends State<_ProfileTile> {
-  bool _hot = false;
+  bool _hover = false;
+  bool _focus = false;
+  bool get _hot => _hover || _focus;
 
   @override
   Widget build(BuildContext context) {
@@ -278,8 +280,8 @@ class _ProfileTileState extends State<_ProfileTile> {
       child: FocusableActionDetector(
         autofocus: widget.autofocus,
         mouseCursor: SystemMouseCursors.click,
-        onShowHoverHighlight: (v) => setState(() => _hot = v),
-        onShowFocusHighlight: (v) => setState(() => _hot = v),
+        onShowHoverHighlight: (v) => setState(() => _hover = v),
+        onShowFocusHighlight: (v) => setState(() => _focus = v),
         actions: {
           ActivateIntent: CallbackAction<ActivateIntent>(
             onInvoke: (_) => widget.onTap(),
@@ -392,7 +394,9 @@ class _AddTile extends StatefulWidget {
 }
 
 class _AddTileState extends State<_AddTile> {
-  bool _hot = false;
+  bool _hover = false;
+  bool _focus = false;
+  bool get _hot => _hover || _focus;
 
   @override
   Widget build(BuildContext context) => Semantics(
@@ -401,8 +405,8 @@ class _AddTileState extends State<_AddTile> {
     excludeSemantics: true,
     child: FocusableActionDetector(
       mouseCursor: SystemMouseCursors.click,
-      onShowHoverHighlight: (v) => setState(() => _hot = v),
-      onShowFocusHighlight: (v) => setState(() => _hot = v),
+      onShowHoverHighlight: (v) => setState(() => _hover = v),
+      onShowFocusHighlight: (v) => setState(() => _focus = v),
       actions: {
         ActivateIntent: CallbackAction<ActivateIntent>(
           onInvoke: (_) => widget.onTap(),

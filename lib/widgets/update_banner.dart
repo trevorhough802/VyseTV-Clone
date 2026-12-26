@@ -79,14 +79,9 @@ class _UpdateBannerState extends ConsumerState<UpdateBanner> {
                         gradient: AppColors.accent,
                         borderRadius: BorderRadius.circular(12),
                       ),
-                      child:
-                          const Icon(Icons.system_update_alt_rounded, size: 20)
-                              .animate(
-                                onPlay: (c) => busy ? c.repeat() : c.stop(),
-                              )
-                              .moveY(begin: -2, end: 2, duration: 600.ms)
-                              .then()
-                              .moveY(begin: 2, end: -2, duration: 600.ms),
+                      child: _UpdateIcon(
+                        bobbing: busy && !context.reduceMotion,
+                      ),
                     ),
                     const SizedBox(width: 12),
                     Expanded(
@@ -149,5 +144,30 @@ class _UpdateBannerState extends ConsumerState<UpdateBanner> {
               ),
             ),
     );
+  }
+}
+
+/// The banner's badge icon, gently bobbing while an update downloads or
+/// installs. Built fresh when [bobbing] flips: flutter_animate only calls
+/// `onPlay` once per widget, so toggling inside one Animate left the icon
+/// still when you pressed Install and still bobbing after a failure.
+class _UpdateIcon extends StatelessWidget {
+  const _UpdateIcon({required this.bobbing});
+  final bool bobbing;
+
+  static const _icon = Icon(
+    Icons.system_update_alt_rounded,
+    size: 20,
+    key: ValueKey('updateIcon'),
+  );
+
+  @override
+  Widget build(BuildContext context) {
+    if (!bobbing) return _icon;
+    return _icon
+        .animate(onPlay: (c) => c.repeat())
+        .moveY(begin: -2, end: 2, duration: 600.ms)
+        .then()
+        .moveY(begin: 2, end: -2, duration: 600.ms);
   }
 }

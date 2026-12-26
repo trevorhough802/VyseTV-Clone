@@ -6,11 +6,11 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../core/friendly_error.dart';
 import '../../core/theme.dart';
 import '../../sources/models.dart';
 import '../../sources/source_aggregator.dart';
 import '../../sources/source_prefs.dart';
-import '../../sources/torbox.dart';
 import '../../widgets/controls.dart';
 import '../../widgets/effects.dart';
 import '../history/history_store.dart';
@@ -243,7 +243,7 @@ class _SourcePanelState extends ConsumerState<_SourcePanel> {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text(
-            e is TorboxException ? e.message : 'Could not open: $e',
+            'Could not open this source. ${describeError(e).message}',
           ),
         ),
       );
@@ -596,7 +596,9 @@ class _SourceTile extends StatefulWidget {
 }
 
 class _SourceTileState extends State<_SourceTile> {
-  bool _hot = false;
+  bool _hover = false;
+  bool _focus = false;
+  bool get _hot => _hover || _focus;
 
   @override
   Widget build(BuildContext context) {
@@ -633,8 +635,8 @@ class _SourceTileState extends State<_SourceTile> {
       child: InkWell(
         borderRadius: BorderRadius.circular(Radii.card),
         onTap: widget.disabled ? null : widget.onTap,
-        onHover: (v) => setState(() => _hot = v),
-        onFocusChange: (v) => setState(() => _hot = v),
+        onHover: (v) => setState(() => _hover = v),
+        onFocusChange: (v) => setState(() => _focus = v),
         child: Padding(
           padding: const EdgeInsets.all(12),
           child: Row(
@@ -705,9 +707,23 @@ class _SourceTileState extends State<_SourceTile> {
                   child: widget.busy
                       ? const CircularProgressIndicator(strokeWidth: 2.5)
                       : instant
-                      ? const Icon(Icons.bolt_rounded, color: AppColors.gold)
-                            .animate(onPlay: (c) => c.repeat(reverse: true))
-                            .scaleXY(begin: 0.9, end: 1.1, duration: 900.ms)
+                      ? context.reduceMotion
+                            ? const Icon(
+                                Icons.bolt_rounded,
+                                color: AppColors.gold,
+                              )
+                            : const Icon(
+                                    Icons.bolt_rounded,
+                                    color: AppColors.gold,
+                                  )
+                                  .animate(
+                                    onPlay: (c) => c.repeat(reverse: true),
+                                  )
+                                  .scaleXY(
+                                    begin: 0.9,
+                                    end: 1.1,
+                                    duration: 900.ms,
+                                  )
                       : const Icon(
                           Icons.cloud_download_outlined,
                           color: AppColors.textDim,

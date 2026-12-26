@@ -11,15 +11,17 @@ import '../../widgets/media_cards.dart';
 import '../../widgets/rail.dart';
 import '../sources/source_picker.dart';
 import 'history_store.dart';
+import 'next_up.dart';
 
-/// Landscape cards with progress for unfinished movies and episodes.
+/// Landscape cards with progress for unfinished movies and episodes, and
+/// the next episode of shows the viewer is part-way through.
 /// With Simkl connected this follows the user's Simkl playbacks.
 class ContinueWatchingRow extends ConsumerWidget {
   const ContinueWatchingRow({super.key});
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final items = ref.watch(continueWatchingProvider);
+    final items = ref.watch(continueRowProvider);
     if (items.isEmpty) return const SizedBox.shrink();
     final simkl = ref.watch(simklConnectedProvider);
     final w = context.isCompact ? 264.0 : 340.0;
@@ -91,6 +93,7 @@ class _ResumeCardState extends ConsumerState<ResumeCard> {
     final left = p.duration - p.position;
     final code = p.season != null ? 'S${p.season} E${p.episode}' : null;
     final detail = [
+      if (p.isNext) 'Next',
       ?code,
       if (p.episodeTitle != null && !context.isCompact) p.episodeTitle!,
       if (!p.isRemote && left.inMinutes > 0) '${left.inMinutes} min left',
@@ -121,7 +124,7 @@ class _ResumeCardState extends ConsumerState<ResumeCard> {
         child: Semantics(
           button: true,
           label: [item.title, if (detail.isNotEmpty) detail].join(', '),
-          hint: 'Resume',
+          hint: p.isNext ? 'Play' : 'Resume',
           customSemanticsActions: {
             const CustomSemanticsAction(label: 'Details'): () =>
                 context.openTitle(p.item),
@@ -230,8 +233,10 @@ class _ResumeCardState extends ConsumerState<ResumeCard> {
                                   color: const Color(0xCCFFFFFF),
                                 ),
                               ),
-                              const SizedBox(height: Space.x2),
-                              _Progress(value: p.fraction),
+                              if (!p.isNext) ...[
+                                const SizedBox(height: Space.x2),
+                                _Progress(value: p.fraction),
+                              ],
                             ],
                           ),
                         ),
@@ -268,6 +273,10 @@ class _ResumeCardState extends ConsumerState<ResumeCard> {
   /// without this card, and Riverpod throws on `ref` after dispose.
   Future<void> _remove() async {
     final p = widget.progress;
+    if (p.isNext) {
+      ref.read(nextUpHiddenProvider.notifier).hide(p.key);
+      return;
+    }
     final history = ref.read(historyStoreProvider);
     final simkl = p.remoteId != null ? ref.read(simklProvider.notifier) : null;
     final container = ProviderScope.containerOf(context, listen: false);

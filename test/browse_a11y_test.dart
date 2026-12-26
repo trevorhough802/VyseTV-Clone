@@ -38,7 +38,7 @@ void main() {
       );
       expect(
         personFacts(const Person(id: '1', name: 'A', birthday: '1970-01-01')),
-        'Born 1970-01-01',
+        'Born Jan 1, 1970',
       );
     });
 

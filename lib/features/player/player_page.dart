@@ -13,12 +13,14 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../../core/diagnostics.dart';
 import '../../core/settings.dart';
 import '../../core/theme.dart';
+import '../../metadata/metadata_repository.dart';
 import '../../platform/discord_presence.dart';
 import '../../sources/models.dart';
 import '../../sources/stremio_addons.dart';
 import '../../sync/simkl.dart';
 import '../../widgets/effects.dart';
 import '../../widgets/player_controls.dart' show formatDuration;
+import '../details/season_pick.dart';
 import '../history/history_store.dart';
 import '../sources/source_picker.dart';
 import 'player_engine.dart';
@@ -593,13 +595,31 @@ class _PlayerPageState extends ConsumerState<PlayerPage> {
     showSourcePicker(context, _request, replace: true);
   }
 
-  StreamRequest? get _nextEpisode => _request.isEpisode
-      ? StreamRequest(
-          item: _request.item,
-          season: _request.season,
-          episode: _request.episode! + 1,
-        )
-      : null;
+  /// The episode after this one, crossing into the next season after a
+  /// finale. Null at the end of the show or when it hasn't aired yet.
+  StreamRequest? get _nextEpisode {
+    if (!_request.isEpisode) return null;
+    final item = _request.item;
+    final details = ref
+        .read(detailsProvider((type: item.type, id: item.id)))
+        .value;
+    // Without details, the next number is the best guess.
+    if (details == null) {
+      return StreamRequest(
+        item: item,
+        season: _request.season,
+        episode: _request.episode! + 1,
+      );
+    }
+    final next = episodeAfter(details, _request.season!, _request.episode!);
+    if (next == null) return null;
+    return StreamRequest(
+      item: item,
+      season: next.season,
+      episode: next.episode,
+      episodeTitle: next.title.isEmpty ? null : next.title,
+    );
+  }
 
   KeyEventResult _onKey(FocusNode _, KeyEvent e) {
     if (e is! KeyDownEvent && e is! KeyRepeatEvent) {
