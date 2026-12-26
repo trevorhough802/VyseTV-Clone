@@ -3,6 +3,7 @@ import 'package:flutter_animate/flutter_animate.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../core/dates.dart';
 import '../../core/theme.dart';
 import '../../metadata/metadata_repository.dart';
 import '../../metadata/metadata_provider.dart';
@@ -173,70 +174,26 @@ class _PersonPageState extends ConsumerState<PersonPage> {
   }
 }
 
-/// "Actor  •  Born 1970-01-01  •  London" with the missing parts left out.
+/// "Actor  •  Born Jan 1, 1970  •  London" with the missing parts left out.
 @visibleForTesting
 String personFacts(Person p) => [
   ?_blankToNull(p.knownFor),
-  if (_blankToNull(p.birthday) case final b?) 'Born $b',
+  if (_blankToNull(p.birthday) case final b?) 'Born ${formatDateText(b)}',
   ?_blankToNull(p.placeOfBirth),
 ].join('  •  ');
 
 String? _blankToNull(String? s) =>
     (s == null || s.trim().isEmpty) ? null : s.trim();
 
-/// Biography clamped to six lines. "Read more" only appears when the text
-/// is actually cut off, and expanding animates the height.
-class PersonBio extends StatefulWidget {
+/// Biography clamped to six lines, with "Read more" when it's longer.
+class PersonBio extends StatelessWidget {
   const PersonBio({super.key, required this.text});
   final String text;
 
-  static const collapsedLines = 6;
-  static const style = TextStyle(height: 1.6, color: Colors.white70);
-
   @override
-  State<PersonBio> createState() => _PersonBioState();
-}
-
-class _PersonBioState extends State<PersonBio> {
-  bool _expanded = false;
-
-  @override
-  Widget build(BuildContext context) {
-    return LayoutBuilder(
-      builder: (context, c) {
-        final painter = TextPainter(
-          text: TextSpan(
-            text: widget.text,
-            style: DefaultTextStyle.of(context).style.merge(PersonBio.style),
-          ),
-          maxLines: PersonBio.collapsedLines,
-          textDirection: Directionality.of(context),
-          textScaler: MediaQuery.textScalerOf(context),
-        )..layout(maxWidth: c.maxWidth);
-        final overflows = painter.didExceedMaxLines;
-        painter.dispose();
-        return Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            AnimatedSize(
-              duration: Motion.base,
-              curve: Motion.emphasized,
-              alignment: Alignment.topCenter,
-              child: Text(
-                widget.text,
-                maxLines: _expanded ? null : PersonBio.collapsedLines,
-                overflow: _expanded ? null : TextOverflow.fade,
-                style: PersonBio.style,
-              ),
-            ),
-            if (overflows)
-              TextButton(
-                onPressed: () => setState(() => _expanded = !_expanded),
-                child: Text(_expanded ? 'Show less' : 'Read more'),
-              ),
-          ],
-        );
-      },
-    );
-  }
+  Widget build(BuildContext context) => ExpandableText(
+    text,
+    collapsedLines: 6,
+    style: const TextStyle(height: 1.6, color: Colors.white70),
+  );
 }

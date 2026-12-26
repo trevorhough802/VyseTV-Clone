@@ -111,9 +111,9 @@ void main() {
                 {
                   'id': 'tt1',
                   'name': 'Good',
-                  'genres': ['Drama', null, 3],
+                  'genres': ['Drama', null, {}],
                 },
-                {'id': 'tt2', 'name': 42, 'poster': ''},
+                {'id': 'tt2', 'name': [], 'poster': ''},
               ],
             },
           }),
@@ -141,12 +141,12 @@ void main() {
                   ],
                 },
                 'trailerStreams': [
-                  {'ytId': 7},
+                  {'ytId': null},
                   {'ytId': 'ok'},
                 ],
                 'videos': [
                   {'season': 1, 'episode': '2', 'name': 'Two'},
-                  {'season': '1', 'episode': 1},
+                  {'season': 'x', 'episode': 1},
                   {'season': 1, 'number': 1, 'title': 'One'},
                 ],
               },

@@ -7,6 +7,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../../core/diagnostics.dart';
+import '../../core/friendly_error.dart';
 import '../../core/theme.dart';
 import '../../sync/simkl.dart';
 import '../../widgets/effects.dart';
@@ -188,7 +189,7 @@ class _SignInDialogState extends ConsumerState<_SignInDialog> {
       setState(() => _code = code);
       _schedule();
     } catch (e) {
-      if (mounted) setState(() => _error = '$e');
+      if (mounted) setState(() => _error = describeError(e).message);
     }
   }
 

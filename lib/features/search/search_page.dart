@@ -76,6 +76,10 @@ class _SearchPageState extends ConsumerState<SearchPage> {
   MediaType? _typeFilter;
   SortMode _sort = SortMode.popular;
 
+  /// The last results shown. They stay up, dimmed, while the next query
+  /// loads, so typing doesn't flash the page empty on every pause.
+  List<MediaItem>? _shown;
+
   List<String> get _recent =>
       ref
           .read(sharedPrefsProvider)
@@ -121,6 +125,25 @@ class _SearchPageState extends ConsumerState<SearchPage> {
     setState(() => _query = v.trim());
   }
 
+  List<MediaItem> _filtered(List<MediaItem> items) => _sort.apply(
+    _typeFilter == null
+        ? items
+        : items.where((e) => e.type == _typeFilter).toList(),
+  );
+
+  /// Opening a result counts as a finished search, so it's in Recent next
+  /// time even though Enter was never pressed.
+  Widget _grid(List<MediaItem> items, {bool dimmed = false}) =>
+      SliverAnimatedOpacity(
+        opacity: dimmed ? 0.45 : 1,
+        duration: Motion.base,
+        sliver: PosterGrid(
+          items: items,
+          onOpen: () =>
+              ref.read(searchQueryProvider.notifier).remember(_controller.text),
+        ),
+      );
+
   @override
   void dispose() {
     _debounce?.cancel();
@@ -135,6 +158,11 @@ class _SearchPageState extends ConsumerState<SearchPage> {
     // Rebuild with the new profile's recent searches after a switch.
     ref.watch(currentProfileIdProvider);
     final results = _query.isEmpty ? null : ref.watch(searchProvider(_query));
+    if (results == null) {
+      _shown = null;
+    } else if (results.hasValue) {
+      _shown = results.value;
+    }
 
     return CustomScrollView(
       slivers: [
@@ -194,6 +222,7 @@ class _SearchPageState extends ConsumerState<SearchPage> {
                           suffixIcon: _controller.text.isEmpty
                               ? null
                               : IconButton(
+                                  tooltip: 'Clear search',
                                   icon: const Icon(Icons.close_rounded),
                                   onPressed: () {
                                     _controller.clear();
@@ -265,32 +294,36 @@ class _SearchPageState extends ConsumerState<SearchPage> {
         else
           ...results.when(
             data: (items) {
-              final filtered = _sort.apply(
-                _typeFilter == null
-                    ? items
-                    : items.where((e) => e.type == _typeFilter).toList(),
-              );
+              final filtered = _filtered(items);
               if (filtered.isEmpty) {
+                // Matches exist, just none of the chosen type.
+                final hidden = items.isNotEmpty;
                 return [
-                  const SliverFillRemaining(
+                  SliverFillRemaining(
                     hasScrollBody: false,
                     child: _Empty(
                       icon: Icons.sentiment_dissatisfied_rounded,
-                      text: 'Nothing found. Try another title.',
+                      text: hidden
+                          ? 'No ${_typeFilter == MediaType.movie ? 'movies' : 'series'} '
+                                'match "$_query".'
+                          : 'Nothing found. Try another title.',
+                      action: hidden ? 'Show all results' : null,
+                      onAction: () => setState(() => _typeFilter = null),
                     ),
                   ),
                 ];
               }
-              return [PosterGrid(items: filtered)];
+              return [_grid(filtered)];
             },
-            loading: () => [
-              const SliverToBoxAdapter(
-                child: Padding(
-                  padding: EdgeInsets.all(48),
-                  child: Center(child: CircularProgressIndicator()),
-                ),
-              ),
-            ],
+            loading: () {
+              final previous = _filtered(_shown ?? const []);
+              return [
+                if (previous.isEmpty)
+                  const PosterGridSkeleton()
+                else
+                  _grid(previous, dimmed: true),
+              ];
+            },
             error: (e, _) => [
               SliverFillRemaining(
                 hasScrollBody: false,
@@ -415,36 +448,52 @@ class _Recent extends ConsumerWidget {
 }
 
 class _Empty extends StatelessWidget {
-  const _Empty({required this.icon, required this.text});
+  const _Empty({
+    required this.icon,
+    required this.text,
+    this.action,
+    this.onAction,
+  });
   final IconData icon;
   final String text;
+
+  /// Label of the button below the text; none when null.
+  final String? action;
+  final VoidCallback? onAction;
 
   @override
   Widget build(BuildContext context) => Center(
     child: Column(
       mainAxisSize: MainAxisSize.min,
       children: [
-        Icon(icon, size: 52, color: AppColors.textFaint)
-            .animate(onPlay: (c) => c.repeat(reverse: true))
-            .moveY(
-              begin: -4,
-              end: 4,
-              duration: 1800.ms,
-              curve: Curves.easeInOut,
-            ),
+        if (context.reduceMotion)
+          Icon(icon, size: 52, color: AppColors.textFaint)
+        else
+          Icon(icon, size: 52, color: AppColors.textFaint)
+              .animate(onPlay: (c) => c.repeat(reverse: true))
+              .moveY(
+                begin: -4,
+                end: 4,
+                duration: 1800.ms,
+                curve: Curves.easeInOut,
+              ),
         const SizedBox(height: 16),
         Text(
           text,
           textAlign: TextAlign.center,
           style: const TextStyle(color: AppColors.textDim, height: 1.5),
         ),
+        if (action != null) ...[
+          const SizedBox(height: Space.x4),
+          TextButton(onPressed: onAction, child: Text(action!)),
+        ],
       ],
     ).animate().fadeIn(duration: 500.ms),
   );
 }
 
 /// Colourful, hover-lifting tile for a genre.
-class GenreTile extends StatefulWidget {
+class GenreTile extends StatelessWidget {
   const GenreTile({
     super.key,
     required this.name,
@@ -454,13 +503,6 @@ class GenreTile extends StatefulWidget {
   final String name;
   final int index;
   final VoidCallback onTap;
-
-  @override
-  State<GenreTile> createState() => _GenreTileState();
-}
-
-class _GenreTileState extends State<GenreTile> {
-  bool _hot = false;
 
   static const _palette = [
     Color(0xFF8B7DFF),
@@ -475,95 +517,86 @@ class _GenreTileState extends State<GenreTile> {
 
   @override
   Widget build(BuildContext context) {
-    final tint = _palette[widget.index % _palette.length];
+    final tint = _palette[index % _palette.length];
     final radius = BorderRadius.circular(Radii.lg);
-    return MouseRegion(
-      cursor: SystemMouseCursors.click,
-      onEnter: (_) => setState(() => _hot = true),
-      onExit: (_) => setState(() => _hot = false),
-      child: GestureDetector(
-        onTap: widget.onTap,
-        child: AnimatedScale(
-          scale: _hot ? 1.03 : 1,
-          duration: Motion.base,
-          curve: Motion.emphasized,
-          child: AnimatedContainer(
-            duration: Motion.base,
-            curve: Motion.emphasized,
-            clipBehavior: Clip.antiAlias,
-            decoration: ShapeDecoration(
-              shape: RoundedSuperellipseBorder(
-                borderRadius: radius,
-                side: BorderSide(
-                  color: Colors.white.withValues(alpha: _hot ? 0.2 : 0.07),
-                  width: 0.8,
-                ),
-              ),
-              color: AppColors.surface,
-              shadows: [
-                BoxShadow(
-                  color: _hot
-                      ? tint.withValues(alpha: 0.25)
-                      : const Color(0x40000000),
-                  blurRadius: _hot ? 28 : 12,
-                  offset: const Offset(0, 8),
-                ),
-              ],
+    return Pressable(
+      onTap: onTap,
+      hotScale: 1.03,
+      builder: (hot, _) => AnimatedContainer(
+        duration: Motion.base,
+        curve: Motion.emphasized,
+        clipBehavior: Clip.antiAlias,
+        decoration: ShapeDecoration(
+          shape: RoundedSuperellipseBorder(
+            borderRadius: radius,
+            side: BorderSide(
+              color: Colors.white.withValues(alpha: hot ? 0.2 : 0.07),
+              width: 0.8,
             ),
-            child: Stack(
-              children: [
-                // Soft coloured light from one corner.
-                Positioned.fill(
-                  child: AnimatedOpacity(
-                    duration: Motion.base,
-                    opacity: _hot ? 1 : 0.7,
-                    child: DecoratedBox(
-                      decoration: BoxDecoration(
-                        gradient: RadialGradient(
-                          center: const Alignment(1.1, 1.3),
-                          radius: 1.4,
-                          colors: [
-                            tint.withValues(alpha: 0.55),
-                            tint.withValues(alpha: 0),
-                          ],
-                        ),
-                      ),
-                    ),
-                  ),
-                ),
-                Positioned.fill(
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: Space.x5),
-                    child: Row(
-                      children: [
-                        Expanded(
-                          child: Text(
-                            widget.name,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: AppText.title3.copyWith(fontSize: 17),
-                          ),
-                        ),
-                        AnimatedSlide(
-                          offset: _hot ? Offset.zero : const Offset(-0.3, 0),
-                          duration: Motion.base,
-                          curve: Motion.emphasized,
-                          child: AnimatedOpacity(
-                            opacity: _hot ? 1 : 0,
-                            duration: Motion.base,
-                            child: const Icon(
-                              Icons.arrow_forward_rounded,
-                              size: 20,
-                            ),
-                          ),
-                        ),
+          ),
+          color: AppColors.surface,
+          shadows: [
+            BoxShadow(
+              color: hot
+                  ? tint.withValues(alpha: 0.25)
+                  : const Color(0x40000000),
+              blurRadius: hot ? 28 : 12,
+              offset: const Offset(0, 8),
+            ),
+          ],
+        ),
+        child: Stack(
+          children: [
+            // Soft coloured light from one corner.
+            Positioned.fill(
+              child: AnimatedOpacity(
+                duration: Motion.base,
+                opacity: hot ? 1 : 0.7,
+                child: DecoratedBox(
+                  decoration: BoxDecoration(
+                    gradient: RadialGradient(
+                      center: const Alignment(1.1, 1.3),
+                      radius: 1.4,
+                      colors: [
+                        tint.withValues(alpha: 0.55),
+                        tint.withValues(alpha: 0),
                       ],
                     ),
                   ),
                 ),
-              ],
+              ),
             ),
-          ),
+            Positioned.fill(
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: Space.x5),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        name,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: AppText.title3.copyWith(fontSize: 17),
+                      ),
+                    ),
+                    AnimatedSlide(
+                      offset: hot ? Offset.zero : const Offset(-0.3, 0),
+                      duration: Motion.base,
+                      curve: Motion.emphasized,
+                      child: AnimatedOpacity(
+                        opacity: hot ? 1 : 0,
+                        duration: Motion.base,
+                        child: const Icon(
+                          Icons.arrow_forward_rounded,
+                          size: 20,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ],
         ),
       ),
     );

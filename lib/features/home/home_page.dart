@@ -158,7 +158,9 @@ class _HomePageState extends ConsumerState<HomePage> {
                         height: heroH * 0.6,
                         child: ErrorView(
                           error: e,
-                          onRetry: () => ref.invalidate(heroItemsProvider),
+                          // Offline takes the rows down with the hero, so
+                          // trying again has to bring both back.
+                          onRetry: _refresh,
                         ),
                       ),
                     ),

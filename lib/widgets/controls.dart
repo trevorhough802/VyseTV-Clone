@@ -324,3 +324,68 @@ class AccentLine extends StatelessWidget {
     ),
   );
 }
+
+/// Text clamped to [collapsedLines]. "Read more" only appears when the text
+/// is actually cut off, and expanding animates the height. With null lines
+/// the text is always shown in full.
+class ExpandableText extends StatefulWidget {
+  const ExpandableText(
+    this.text, {
+    super.key,
+    required this.collapsedLines,
+    this.style,
+  });
+  final String text;
+  final int? collapsedLines;
+  final TextStyle? style;
+
+  @override
+  State<ExpandableText> createState() => _ExpandableTextState();
+}
+
+class _ExpandableTextState extends State<ExpandableText> {
+  bool _expanded = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final lines = widget.collapsedLines;
+    if (lines == null) return Text(widget.text, style: widget.style);
+    return LayoutBuilder(
+      builder: (context, c) {
+        final painter = TextPainter(
+          text: TextSpan(
+            text: widget.text,
+            style: DefaultTextStyle.of(context).style.merge(widget.style),
+          ),
+          maxLines: lines,
+          textDirection: Directionality.of(context),
+          textScaler: MediaQuery.textScalerOf(context),
+        )..layout(maxWidth: c.maxWidth);
+        final overflows = painter.didExceedMaxLines;
+        painter.dispose();
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            AnimatedSize(
+              duration: Motion.base,
+              curve: Motion.emphasized,
+              alignment: Alignment.topCenter,
+              child: Text(
+                widget.text,
+                maxLines: _expanded ? null : lines,
+                overflow: _expanded ? null : TextOverflow.fade,
+                style: widget.style,
+              ),
+            ),
+            if (overflows)
+              TextButton(
+                onPressed: () => setState(() => _expanded = !_expanded),
+                child: Text(_expanded ? 'Show less' : 'Read more'),
+              ),
+          ],
+        );
+      },
+    );
+  }
+}
