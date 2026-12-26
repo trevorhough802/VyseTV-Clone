@@ -13,7 +13,9 @@ import '../../widgets/media_cards.dart';
 import '../../widgets/rail.dart';
 import '../discover/discover_page.dart';
 import '../history/history_store.dart';
+import '../library/add_to_list_sheet.dart';
 import '../library/library_store.dart';
+import '../library/lists_store.dart';
 import '../sources/source_picker.dart';
 import 'season_pick.dart';
 import 'trailer_dialog.dart';
@@ -333,6 +335,16 @@ class _Header extends ConsumerWidget {
           active: saved,
           onPressed: () =>
               ref.read(libraryActionsProvider).toggle(details?.item ?? item),
+        ),
+        GlassButton(
+          icon: Icons.playlist_add_rounded,
+          tooltip: 'Add to list',
+          active: ref.watch(
+            listsProvider.select(
+              (l) => l.value?.any((l) => l.contains(item)) ?? false,
+            ),
+          ),
+          onPressed: () => showAddToList(context, details?.item ?? item),
         ),
         if (d != null && d.trailerYoutubeKeys.isNotEmpty)
           GlassButton(

@@ -7,7 +7,7 @@ import 'package:material_ui/material_ui.dart';
 import 'settings.dart';
 
 /// One person who watches on this device. Each profile has its own
-/// Library, watch history / Continue watching, recent searches, Simkl
+/// Library, lists, watch history / Continue watching, recent searches, Simkl
 /// account, trailer sound, preferred audio and subtitle languages, and
 /// subtitle look and timing.
 /// Addons, plugins, TorBox, Torznab and the rest of Settings are shared.
@@ -132,7 +132,12 @@ class ProfilesNotifier extends Notifier<ProfilesState> {
   ];
 
   /// Sembast stores that belong to a profile.
-  static const scopedStores = ['library', 'history', 'subtitle_offsets'];
+  static const scopedStores = [
+    'library',
+    'lists',
+    'history',
+    'subtitle_offsets',
+  ];
 
   @override
   ProfilesState build() {
