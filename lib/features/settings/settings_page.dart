@@ -23,6 +23,7 @@ import 'profiles_section.dart';
 import 'settings_widgets.dart';
 import 'simkl_section.dart';
 import 'source_prefs_section.dart';
+import 'subtitle_style_section.dart';
 import 'torznab_section.dart';
 
 /// One page of Settings: shown in the sidebar on wide screens and as a
@@ -351,6 +352,7 @@ final _categories = <_Category>[
             ),
           ],
         ),
+        const SubtitleStyleSection(),
         SettingsGroup(
           title: 'Skipping',
           footer:

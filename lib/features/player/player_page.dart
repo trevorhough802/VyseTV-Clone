@@ -20,6 +20,7 @@ import '../../sync/simkl.dart';
 import '../../widgets/effects.dart';
 import '../../widgets/player_controls.dart' show formatDuration;
 import '../history/history_store.dart';
+import '../settings/subtitle_style_section.dart';
 import '../sources/source_picker.dart';
 import 'player_engine.dart';
 import 'player_input.dart';
@@ -27,6 +28,8 @@ import 'player_prefs.dart';
 import 'seek_preview.dart';
 import 'skip_button.dart';
 import 'skip_segments.dart';
+import 'subtitle_style.dart';
+import 'subtitle_sync.dart';
 
 bool get _isDesktop =>
     !kIsWeb && (Platform.isWindows || Platform.isLinux || Platform.isMacOS);
@@ -99,6 +102,21 @@ class _PlayerPageState extends ConsumerState<PlayerPage> {
   SeekPreview? _preview;
   Timer? _previewTimer;
 
+  // Subtitles: mpv supplies the lines and applies the offset, the page
+  // draws them.
+  final _sync = SubtitleSync();
+  List<String> _subLines = const [];
+  bool _timingOpen = false;
+  bool _offsetTouched = false;
+  Duration _lastPosition = Duration.zero;
+
+  /// Where the position or the offset last jumped, until a line appears
+  /// from normal playback again.
+  Duration? _jumpedTo;
+  late final SubtitleOffsetStore _offsets = ref.read(
+    subtitleOffsetStoreProvider,
+  );
+
   late final HistoryStore _history = ref.read(historyStoreProvider);
   late final DiscordPresence _discord = ref.read(discordPresenceProvider);
   late final SimklScrobbler? _scrobbler = ref.read(simklConnectedProvider)
@@ -124,6 +142,8 @@ class _PlayerPageState extends ConsumerState<PlayerPage> {
     _scrobbler;
     _container;
     _tmdbKey;
+    _offsets;
+    _subLines = _player.state.subtitle;
     SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersiveSticky);
     // Start at the level the viewer last used (a fresh engine is at 100).
     if (_volume.level != _player.state.volume) {
@@ -182,6 +202,7 @@ class _PlayerPageState extends ConsumerState<PlayerPage> {
         }),
       )
       ..add(_player.stream.volume.listen(_volume.noteChanged))
+      ..add(_player.stream.subtitle.listen(_onSubtitle))
       ..add(
         _player.stream.buffering.listen((b) {
           // Re-sync the Discord progress bar after seeks finish buffering.
@@ -189,6 +210,7 @@ class _PlayerPageState extends ConsumerState<PlayerPage> {
         }),
       );
     _open();
+    _restoreSubtitleOffset();
     // Nothing playing after this long means the stream really failed.
     _failTimer = Timer(const Duration(seconds: 45), _checkStarted);
     _saveTimer = Timer.periodic(const Duration(seconds: 5), (_) {
@@ -230,6 +252,11 @@ class _PlayerPageState extends ConsumerState<PlayerPage> {
   }
 
   void _onPosition(Duration p) {
+    final step = p - _lastPosition;
+    if (step < Duration.zero || step > const Duration(milliseconds: 1500)) {
+      _jumpedTo = p;
+    }
+    _lastPosition = p;
     if (!_started && p > Duration.zero && _player.state.playing) {
       _started = true;
       _failTimer?.cancel();
@@ -460,6 +487,81 @@ class _PlayerPageState extends ConsumerState<PlayerPage> {
     );
   }
 
+  void _onSubtitle(List<String> lines) {
+    if (!mounted || _closed) return;
+    setState(() => _subLines = lines);
+    if (lines.every((l) => l.trim().isEmpty)) return;
+    final now = _player.state.position;
+    final jumped = _jumpedTo;
+    // Right after a seek the line may have started before the new spot.
+    final afterJump =
+        jumped != null && (now - jumped).abs() < const Duration(seconds: 1);
+    if (!afterJump) _jumpedTo = null;
+    _sync.lineAppeared(afterJump ? null : now);
+  }
+
+  Future<void> _restoreSubtitleOffset() async {
+    try {
+      final saved = await _offsets.get(_request);
+      if (saved == Duration.zero || _closed || _offsetTouched) return;
+      _sync.set(saved);
+      await _applySubtitleOffset();
+      if (mounted) setState(() {});
+    } catch (e) {
+      diag.warn('Player', 'Saved subtitle timing: $e');
+    }
+  }
+
+  Future<void> _applySubtitleOffset() async {
+    // A line that shows up because the offset moved is mid-line too.
+    _jumpedTo = _player.state.position;
+    final p = _player.platform;
+    if (p is! NativePlayer) return;
+    try {
+      await p.setProperty(
+        'sub-delay',
+        (_sync.offset.inMilliseconds / 1000).toStringAsFixed(3),
+      );
+    } catch (e) {
+      diag.warn('Player', 'mpv sub-delay: $e');
+    }
+  }
+
+  /// Applies and remembers the offset after [change] altered it.
+  void _changeSubtitleOffset(VoidCallback change) {
+    _offsetTouched = true;
+    setState(change);
+    _applySubtitleOffset();
+    _offsets.save(_request, _sync.offset);
+  }
+
+  void _nudgeSubtitles(Duration by) {
+    _changeSubtitleOffset(() => _sync.nudge(by));
+    if (!_timingOpen) {
+      _showToast('Subtitles ${subtitleOffsetLabel(_sync.offset)}');
+    }
+  }
+
+  /// "Line spoken" or "Line shown" was tapped.
+  void _markSubtitle(bool Function(Duration) mark) {
+    var matched = false;
+    setState(() => matched = mark(_player.state.position));
+    if (!matched) return;
+    _changeSubtitleOffset(() {});
+    _showToast('Subtitles synced: ${subtitleOffsetLabel(_sync.offset)}');
+  }
+
+  void _openTiming() => setState(() {
+    _timingOpen = true;
+    // Out of the way, so subtitles sit where they do while watching.
+    _controlsVisible = false;
+  });
+
+  void _closeTiming() {
+    setState(() => _timingOpen = false);
+    _focus.requestFocus();
+  }
+
   void _saveProgress() {
     if (_closed) return;
     final s = _player.state;
@@ -646,6 +748,10 @@ class _PlayerPageState extends ConsumerState<PlayerPage> {
         _toggleMute();
       case LogicalKeyboardKey.keyF:
         _toggleFullscreen();
+      case LogicalKeyboardKey.keyG:
+        _nudgeSubtitles(-subtitleStep);
+      case LogicalKeyboardKey.keyH:
+        _nudgeSubtitles(subtitleStep);
       case LogicalKeyboardKey.escape:
       case LogicalKeyboardKey.goBack:
         if (_fullscreen) {
@@ -717,12 +823,20 @@ class _PlayerPageState extends ConsumerState<PlayerPage> {
         skip != null &&
         _error == null &&
         _dismissedSkip != '${skip.segment.id}:${skip.label}';
+    // The timing panel replaces the controls: they would dim the picture
+    // the viewer is syncing against.
+    final controls = _controlsVisible && !_timingOpen;
     return PopScope(
       // Silence playback the moment the page starts closing, not after the
       // exit animation.
       onPopInvokedWithResult: (didPop, _) {
-        if (didPop) _shutdown();
+        if (didPop) {
+          _shutdown();
+        } else if (_timingOpen) {
+          _closeTiming();
+        }
       },
+      canPop: !_timingOpen,
       child: Scaffold(
         backgroundColor: Colors.black,
         body: Focus(
@@ -742,20 +856,9 @@ class _PlayerPageState extends ConsumerState<PlayerPage> {
                   controls: NoVideoControls,
                   fill: Colors.black,
                   fit: _fit,
-                  subtitleViewConfiguration: SubtitleViewConfiguration(
-                    style: const TextStyle(
-                      fontSize: 40,
-                      height: 1.3,
-                      color: Colors.white,
-                      fontWeight: FontWeight.w600,
-                      backgroundColor: Color(0x99000000),
-                    ),
-                    padding: EdgeInsets.fromLTRB(
-                      24,
-                      0,
-                      24,
-                      _controlsVisible ? 140 : 40,
-                    ),
+                  // Drawn by SubtitleOverlay instead.
+                  subtitleViewConfiguration: const SubtitleViewConfiguration(
+                    visible: false,
                   ),
                 ),
                 // Tap / double-tap zones.
@@ -796,16 +899,18 @@ class _PlayerPageState extends ConsumerState<PlayerPage> {
                     },
                   ),
                 AnimatedOpacity(
-                  opacity: _controlsVisible ? 1 : 0,
+                  opacity: controls ? 1 : 0,
                   duration: const Duration(milliseconds: 250),
                   child: IgnorePointer(
-                    ignoring: !_controlsVisible,
+                    ignoring: !controls,
                     child: _Overlay(
                       player: _player,
                       request: _request,
                       source: widget.stream.source,
                       fullscreen: _fullscreen,
                       externalSubs: _externalSubs,
+                      subtitleOffset: _sync.offset,
+                      onSubtitleTiming: _openTiming,
                       chapters: _chapters,
                       chapter: chapter,
                       chapterMarks: _prefs.chapterMarks,
@@ -835,6 +940,14 @@ class _PlayerPageState extends ConsumerState<PlayerPage> {
                     ),
                   ),
                 ),
+                // Above the controls' scrim, so it never dims the text.
+                SubtitleOverlay(
+                  lines: _subLines,
+                  style: ref.watch(subtitleStyleProvider),
+                  minBottom: controls
+                      ? MediaQuery.paddingOf(context).bottom + 124
+                      : 0,
+                ),
                 // Apple TV style: the skip pill floats bottom-right and
                 // stays visible when the controls hide.
                 AnimatedPositioned(
@@ -843,7 +956,7 @@ class _PlayerPageState extends ConsumerState<PlayerPage> {
                   right: 24,
                   bottom:
                       MediaQuery.paddingOf(context).bottom +
-                      (_controlsVisible ? 116 : 36),
+                      (controls ? 116 : 36),
                   child: AnimatedSwitcher(
                     duration: Motion.base,
                     transitionBuilder: (c, a) => FadeTransition(
@@ -869,9 +982,37 @@ class _PlayerPageState extends ConsumerState<PlayerPage> {
                         : const SizedBox.shrink(),
                   ),
                 ),
+                Positioned(
+                  top: MediaQuery.paddingOf(context).top + 76,
+                  left: 12,
+                  right: 12,
+                  child: Center(
+                    child: ConstrainedBox(
+                      constraints: const BoxConstraints(maxWidth: 420),
+                      child: AnimatedSwitcher(
+                        duration: Motion.base,
+                        child: _timingOpen
+                            ? SubtitleTimingPanel(
+                                sync: _sync,
+                                onNudge: _nudgeSubtitles,
+                                onSpoken: () => _markSubtitle(_sync.markSpoken),
+                                onShown: () => _markSubtitle(_sync.markShown),
+                                onReset: () => _changeSubtitleOffset(
+                                  () => _sync.set(Duration.zero),
+                                ),
+                                onClose: _closeTiming,
+                              )
+                            : const SizedBox.shrink(),
+                      ),
+                    ),
+                  ),
+                ),
                 if (_toast != null)
                   Positioned(
-                    top: MediaQuery.paddingOf(context).top + 80,
+                    // Above the timing panel when that is open.
+                    top:
+                        MediaQuery.paddingOf(context).top +
+                        (_timingOpen ? 20 : 80),
                     left: 0,
                     right: 0,
                     child: Center(
@@ -895,6 +1036,25 @@ class _PlayerPageState extends ConsumerState<PlayerPage> {
       ),
     );
   }
+}
+
+/// Subtitle appearance settings over the paused or playing video.
+void showSubtitleAppearance(BuildContext context) {
+  showModalBottomSheet<void>(
+    context: context,
+    backgroundColor: Colors.transparent,
+    isScrollControlled: true,
+    constraints: const BoxConstraints(maxWidth: 520),
+    builder: (ctx) => ConstrainedBox(
+      constraints: BoxConstraints(
+        maxHeight: MediaQuery.sizeOf(ctx).height * 0.8,
+      ),
+      child: const SingleChildScrollView(
+        padding: EdgeInsets.all(12),
+        child: SubtitleStyleSection(),
+      ),
+    ),
+  );
 }
 
 class _BufferingSpinner extends StatelessWidget {
@@ -998,6 +1158,8 @@ class _Overlay extends StatelessWidget {
     required this.source,
     required this.fullscreen,
     required this.externalSubs,
+    required this.subtitleOffset,
+    required this.onSubtitleTiming,
     required this.chapters,
     required this.chapter,
     required this.chapterMarks,
@@ -1020,6 +1182,8 @@ class _Overlay extends StatelessWidget {
   final StreamSource source;
   final bool fullscreen;
   final List<ExternalSubtitle> externalSubs;
+  final Duration subtitleOffset;
+  final VoidCallback onSubtitleTiming;
   final List<Chapter> chapters;
   final Chapter? chapter;
   final bool chapterMarks;
@@ -1253,6 +1417,20 @@ class _Overlay extends StatelessWidget {
     _showOptions<SubtitleTrack>(
       context,
       title: 'Subtitles',
+      actions: [
+        (
+          Icons.av_timer_rounded,
+          subtitleOffset == Duration.zero
+              ? 'Timing'
+              : 'Timing ${subtitleOffsetLabel(subtitleOffset)}',
+          onSubtitleTiming,
+        ),
+        (
+          Icons.text_fields_rounded,
+          'Appearance',
+          () => showSubtitleAppearance(context),
+        ),
+      ],
       selected: player.state.track.subtitle,
       options: [
         (SubtitleTrack.no(), 'Off', null),
@@ -1302,6 +1480,7 @@ class _Overlay extends StatelessWidget {
     required T selected,
     required List<(T, String, String?)> options,
     required ValueChanged<T> onSelect,
+    List<(IconData, String, VoidCallback)> actions = const [],
   }) {
     showModalBottomSheet<void>(
       context: context,
@@ -1325,6 +1504,25 @@ class _Overlay extends StatelessWidget {
                   padding: const EdgeInsets.fromLTRB(20, 18, 20, 8),
                   child: Text(title, style: AppText.title3),
                 ),
+                if (actions.isNotEmpty)
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
+                    child: Wrap(
+                      spacing: Space.x2,
+                      runSpacing: Space.x2,
+                      children: [
+                        for (final (icon, label, onPressed) in actions)
+                          GlassButton(
+                            icon: icon,
+                            label: label,
+                            onPressed: () {
+                              Navigator.of(ctx).pop();
+                              onPressed();
+                            },
+                          ),
+                      ],
+                    ),
+                  ),
                 if (options.isEmpty)
                   const Padding(
                     padding: EdgeInsets.fromLTRB(20, 4, 20, 24),
