@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../core/dates.dart';
 import '../../core/theme.dart';
 import '../../metadata/metadata_repository.dart';
 import '../../metadata/models.dart';
@@ -208,7 +209,10 @@ class _DetailsPageState extends ConsumerState<DetailsPage> {
   }
 }
 
-String _runtime(int m) => m >= 60 ? '${m ~/ 60} hr ${m % 60} min' : '$m min';
+String _runtime(int m) => [
+  if (m >= 60) '${m ~/ 60} hr',
+  if (m < 60 || m % 60 > 0) '${m % 60} min',
+].join(' ');
 
 class _Header extends ConsumerWidget {
   const _Header({required this.item, required this.details});
@@ -225,6 +229,10 @@ class _Header extends ConsumerWidget {
         .watch(continueWatchingProvider)
         .where((p) => p.item.key == item.key)
         .firstOrNull;
+    // Finished an episode? Play moves on to the one after it.
+    final upNext = d != null && item.type == MediaType.series
+        ? episodeToPlay(d, ref.watch(historyProvider).value ?? const [])
+        : null;
     final runtime = d?.runtime;
     final ease = Motion.emphasized;
 
@@ -304,7 +312,9 @@ class _Header extends ConsumerWidget {
                     ? 'Resume S${resume.season} E${resume.episode}'
                     : 'Resume')
               : item.type == MediaType.series
-              ? 'Play S1 E1'
+              ? (upNext == null
+                    ? 'Play'
+                    : 'Play S${upNext.season} E${upNext.episode}')
               : 'Play',
           icon: Icons.play_arrow_rounded,
           onPressed: d == null
@@ -318,13 +328,14 @@ class _Header extends ConsumerWidget {
                           episode: resume.episode,
                           episodeTitle: resume.episodeTitle,
                         )
-                      : item.type == MediaType.series
+                      : upNext != null
                       ? StreamRequest(
                           item: d.item,
-                          season: d.seasons.isEmpty
-                              ? 1
-                              : d.seasons.first.number,
-                          episode: 1,
+                          season: upNext.season,
+                          episode: upNext.episode,
+                          episodeTitle: upNext.title.isEmpty
+                              ? null
+                              : upNext.title,
                         )
                       : StreamRequest(item: d.item),
                 ),
@@ -394,10 +405,10 @@ class _Header extends ConsumerWidget {
             crossAxisAlignment: CrossAxisAlignment.start,
             mainAxisSize: MainAxisSize.min,
             children: [
-              Text(
+              ExpandableText(
                 item.overview!,
-                maxLines: wide ? 6 : null,
-                overflow: wide ? TextOverflow.ellipsis : null,
+                // Phones have the page's full width to themselves.
+                collapsedLines: wide ? 6 : null,
                 style: AppText.body.copyWith(
                   fontSize: 15.5,
                   height: 1.6,
@@ -468,34 +479,23 @@ class _Header extends ConsumerWidget {
   }
 }
 
-class _GenreLink extends StatefulWidget {
+class _GenreLink extends StatelessWidget {
   const _GenreLink({required this.label, required this.onTap});
   final String label;
   final VoidCallback onTap;
 
   @override
-  State<_GenreLink> createState() => _GenreLinkState();
-}
-
-class _GenreLinkState extends State<_GenreLink> {
-  bool _hot = false;
-
-  @override
-  Widget build(BuildContext context) => MouseRegion(
-    cursor: SystemMouseCursors.click,
-    onEnter: (_) => setState(() => _hot = true),
-    onExit: (_) => setState(() => _hot = false),
-    child: GestureDetector(
-      onTap: widget.onTap,
-      child: AnimatedDefaultTextStyle(
-        duration: Motion.fast,
-        style: AppText.callout.copyWith(
-          color: _hot ? AppColors.label : AppColors.textDim,
-          decoration: _hot ? TextDecoration.underline : null,
-          decorationColor: AppColors.label,
-        ),
-        child: Text(widget.label),
+  Widget build(BuildContext context) => Pressable(
+    onTap: onTap,
+    hotScale: 1,
+    builder: (hot, _) => AnimatedDefaultTextStyle(
+      duration: Motion.fast,
+      style: AppText.callout.copyWith(
+        color: hot ? AppColors.label : AppColors.textDim,
+        decoration: hot ? TextDecoration.underline : null,
+        decorationColor: AppColors.label,
       ),
+      child: Text(label),
     ),
   );
 }
@@ -583,7 +583,11 @@ class _CastTile extends StatefulWidget {
 }
 
 class _CastTileState extends State<_CastTile> {
-  bool _hot = false;
+  bool _hover = false;
+  bool _focus = false;
+  bool get _hot => _hover || _focus;
+
+  void _open() => context.openPerson(widget.member.id!);
 
   @override
   Widget build(BuildContext context) {
@@ -591,12 +595,19 @@ class _CastTileState extends State<_CastTile> {
     final canOpen = m.id != null;
     return SizedBox(
       width: 112,
-      child: MouseRegion(
-        cursor: canOpen ? SystemMouseCursors.click : MouseCursor.defer,
-        onEnter: (_) => setState(() => _hot = true),
-        onExit: (_) => setState(() => _hot = false),
+      child: FocusableActionDetector(
+        // People without a page of their own aren't keyboard stops.
+        enabled: canOpen,
+        mouseCursor: canOpen ? SystemMouseCursors.click : MouseCursor.defer,
+        onShowHoverHighlight: (v) => setState(() => _hover = v),
+        onShowFocusHighlight: (v) => setState(() => _focus = v),
+        actions: {
+          ActivateIntent: CallbackAction<ActivateIntent>(
+            onInvoke: (_) => _open(),
+          ),
+        },
         child: GestureDetector(
-          onTap: canOpen ? () => context.openPerson(m.id!) : null,
+          onTap: canOpen ? _open : null,
           child: Column(
             children: [
               AnimatedScale(
@@ -811,7 +822,11 @@ class _EpisodeCard extends ConsumerStatefulWidget {
 }
 
 class _EpisodeCardState extends ConsumerState<_EpisodeCard> {
-  bool _hot = false;
+  // Hover and keyboard focus are tracked apart, so moving the mouse off
+  // a focused item doesn't drop its highlight.
+  bool _hover = false;
+  bool _focus = false;
+  bool get _hot => _hover || _focus;
 
   void _play() => showSourcePicker(
     context,
@@ -834,8 +849,7 @@ class _EpisodeCardState extends ConsumerState<_EpisodeCard> {
     final sub = [
       e.code,
       if (e.runtime != null) '${e.runtime} min',
-      if (!aired && e.airDate != null)
-        'Airs ${e.airDate!.month}/${e.airDate!.day}/${e.airDate!.year}',
+      if (!aired && e.airDate != null) 'Airs ${formatDate(e.airDate!)}',
     ].join('  ·  ');
 
     final state = progress == null
@@ -855,8 +869,8 @@ class _EpisodeCardState extends ConsumerState<_EpisodeCard> {
         excludeSemantics: true,
         child: FocusableActionDetector(
           mouseCursor: SystemMouseCursors.click,
-          onShowHoverHighlight: (v) => setState(() => _hot = v),
-          onShowFocusHighlight: (v) => setState(() => _hot = v),
+          onShowHoverHighlight: (v) => setState(() => _hover = v),
+          onShowFocusHighlight: (v) => setState(() => _focus = v),
           actions: {
             ActivateIntent: CallbackAction<ActivateIntent>(
               onInvoke: (_) => _play(),
@@ -1005,7 +1019,7 @@ class _About extends StatelessWidget {
     final item = details.item;
     final facts = <(String, String)>[
       if (details.releaseDate != null && details.releaseDate!.isNotEmpty)
-        ('Released', details.releaseDate!),
+        ('Released', formatDateText(details.releaseDate!)),
       if (details.runtime != null && details.runtime! > 0)
         ('Runtime', _runtime(details.runtime!)),
       if (item.rating != null && item.rating! > 0)

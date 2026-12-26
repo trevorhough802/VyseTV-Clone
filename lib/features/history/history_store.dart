@@ -26,6 +26,9 @@ class WatchProgress {
   /// is known then, not real times).
   final int? remoteId;
   bool get isRemote => remoteId != null;
+
+  /// The episode after a finished one, not started yet.
+  bool get isNext => !isRemote && position == Duration.zero;
   final int? season;
   final int? episode;
   final String? episodeTitle;

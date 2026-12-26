@@ -49,7 +49,11 @@ class NewEpisodeCard extends StatefulWidget {
 }
 
 class _NewEpisodeCardState extends State<NewEpisodeCard> {
-  bool _hot = false;
+  // Hover and keyboard focus are tracked apart, so moving the mouse off
+  // a focused item doesn't drop its highlight.
+  bool _hover = false;
+  bool _focus = false;
+  bool get _hot => _hover || _focus;
   bool _down = false;
 
   void _play() {
@@ -86,8 +90,8 @@ class _NewEpisodeCardState extends State<NewEpisodeCard> {
         width: widget.width,
         child: FocusableActionDetector(
           mouseCursor: SystemMouseCursors.click,
-          onShowHoverHighlight: (v) => setState(() => _hot = v),
-          onShowFocusHighlight: (v) => setState(() => _hot = v),
+          onShowHoverHighlight: (v) => setState(() => _hover = v),
+          onShowFocusHighlight: (v) => setState(() => _focus = v),
           actions: {
             ActivateIntent: CallbackAction<ActivateIntent>(
               onInvoke: (_) => _play(),

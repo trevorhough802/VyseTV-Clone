@@ -63,7 +63,16 @@ class TmdbClient implements MetadataProvider {
   }
 
   static String _id(int id) => 'tmdb:$id';
-  static int _num(String id) => int.parse(id.replaceFirst('tmdb:', ''));
+  static int _num(String id) {
+    final n = int.tryParse(id.replaceFirst('tmdb:', ''));
+    if (n == null) {
+      throw ArgumentError(
+        'This title comes from another catalog and can\'t be opened with '
+        'TMDB.',
+      );
+    }
+    return n;
+  }
 
   static int? _year(String? date) => (date == null || date.length < 4)
       ? null
@@ -106,11 +115,21 @@ class TmdbClient implements MetadataProvider {
     return logo(en['file_path'] as String?);
   }
 
+  /// List results, skipping people and any entry too malformed to show
+  /// (one bad record shouldn't blank a whole row or search).
   List<MediaItem> _results(Map<String, dynamic> j, [MediaType? t]) => [
     for (final r in (j['results'] as List? ?? const []))
-      if ((r as Map)['media_type'] != 'person')
-        _item(r.cast<String, dynamic>(), t),
+      if (r is Map && r['media_type'] != 'person')
+        ?_tryItem(r.cast<String, dynamic>(), t),
   ];
+
+  MediaItem? _tryItem(Map<String, dynamic> j, [MediaType? t]) {
+    try {
+      return _item(j, t);
+    } catch (_) {
+      return null;
+    }
+  }
 
   @override
   Future<List<MediaItem>> catalog(
@@ -190,25 +209,27 @@ class TmdbClient implements MetadataProvider {
         (j[isTv ? 'aggregate_credits' : 'credits'] as Map?) ?? const {};
     final cast = [
       for (final c in (credits['cast'] as List? ?? const []).take(30))
-        CastMember(
-          id: _id((c as Map)['id'] as int),
-          name: c['name'] as String,
-          character:
-              c['character'] as String? ??
-              ((c['roles'] as List?)?.isNotEmpty == true
-                  ? (c['roles'] as List).first['character'] as String?
-                  : null),
-          photoUrl: profile(c['profile_path'] as String?),
-        ),
+        if (c is Map && c['id'] is int && c['name'] is String)
+          CastMember(
+            id: _id(c['id'] as int),
+            name: c['name'] as String,
+            character:
+                c['character'] as String? ??
+                ((c['roles'] as List?)?.isNotEmpty == true
+                    ? (c['roles'] as List).first['character'] as String?
+                    : null),
+            photoUrl: profile(c['profile_path'] as String?),
+          ),
     ];
     final directors = isTv
         ? [
             for (final c in (j['created_by'] as List? ?? const []))
-              (c as Map)['name'] as String,
+              if (c is Map && c['name'] is String) c['name'] as String,
           ]
         : [
             for (final c in (credits['crew'] as List? ?? const []))
-              if ((c as Map)['job'] == 'Director') c['name'] as String,
+              if (c is Map && c['job'] == 'Director' && c['name'] is String)
+                c['name'] as String,
           ];
 
     final videos =
@@ -216,11 +237,14 @@ class TmdbClient implements MetadataProvider {
             .cast<Map>()
             .where((v) => v['site'] == 'YouTube')
             .toList()
+          ..removeWhere((v) => v['key'] is! String)
           ..sort((a, b) => _videoScore(b).compareTo(_videoScore(a)));
 
     final seasons = [
       for (final s in (j['seasons'] as List? ?? const []))
-        if (((s as Map)['season_number'] as int) > 0)
+        if (s is Map &&
+            s['season_number'] is int &&
+            (s['season_number'] as int) > 0)
           SeasonSummary(
             number: s['season_number'] as int,
             name: s['name'] as String? ?? 'Season ${s['season_number']}',
@@ -424,16 +448,17 @@ class TmdbClient implements MetadataProvider {
     final j = await _get('/tv/${_num(id)}/season/$season');
     return [
       for (final e in (j['episodes'] as List? ?? const []))
-        Episode(
-          season: season,
-          episode: (e as Map)['episode_number'] as int,
-          title: e['name'] as String? ?? 'Episode ${e['episode_number']}',
-          overview: e['overview'] as String?,
-          stillUrl: still(e['still_path'] as String?),
-          airDate: DateTime.tryParse(e['air_date'] as String? ?? ''),
-          runtime: e['runtime'] as int?,
-          rating: (e['vote_average'] as num?)?.toDouble(),
-        ),
+        if (e is Map && e['episode_number'] is int)
+          Episode(
+            season: season,
+            episode: e['episode_number'] as int,
+            title: e['name'] as String? ?? 'Episode ${e['episode_number']}',
+            overview: e['overview'] as String?,
+            stillUrl: still(e['still_path'] as String?),
+            airDate: DateTime.tryParse(e['air_date'] as String? ?? ''),
+            runtime: e['runtime'] as int?,
+            rating: (e['vote_average'] as num?)?.toDouble(),
+          ),
     ];
   }
 
@@ -465,7 +490,8 @@ class TmdbClient implements MetadataProvider {
       knownFor: j['known_for_department'] as String?,
       credits: [
         for (final c in cast)
-          if (seen.add(c['id'] as int)) _item(c.cast<String, dynamic>()),
+          if (c['id'] is int && seen.add(c['id'] as int))
+            ?_tryItem(c.cast<String, dynamic>()),
       ],
     );
   }
