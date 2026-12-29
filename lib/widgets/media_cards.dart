@@ -1,10 +1,12 @@
 import 'package:cached_network_image/cached_network_image.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_animate/flutter_animate.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../core/theme.dart';
+import '../features/library/add_to_list_sheet.dart';
 import '../features/library/episode_tracker.dart';
 import '../features/library/library_store.dart';
 import '../metadata/models.dart';
@@ -312,9 +314,18 @@ class _PosterCardState extends ConsumerState<PosterCard> {
           mouseCursor: SystemMouseCursors.click,
           onShowHoverHighlight: _setHover,
           onShowFocusHighlight: _setFocus,
+          shortcuts: const {
+            // The keyboard's menu key, like a right click or long press.
+            SingleActivator(LogicalKeyboardKey.contextMenu): _ListsIntent(),
+            SingleActivator(LogicalKeyboardKey.f10, shift: true):
+                _ListsIntent(),
+          },
           actions: {
             ActivateIntent: CallbackAction<ActivateIntent>(
               onInvoke: (_) => _open(),
+            ),
+            _ListsIntent: CallbackAction<_ListsIntent>(
+              onInvoke: (_) => showAddToList(context, item),
             ),
           },
           child: MouseRegion(
@@ -328,6 +339,8 @@ class _PosterCardState extends ConsumerState<PosterCard> {
             },
             child: GestureDetector(
               onTap: _open,
+              onLongPress: () => showAddToList(context, item),
+              onSecondaryTap: () => showAddToList(context, item),
               onTapDown: (_) => setState(() => _down = true),
               onTapUp: (_) => setState(() => _down = false),
               onTapCancel: () => setState(() => _down = false),
@@ -360,6 +373,11 @@ class _PosterCardState extends ConsumerState<PosterCard> {
       ),
     );
   }
+}
+
+/// Opens the "Add to list" sheet for the focused poster.
+class _ListsIntent extends Intent {
+  const _ListsIntent();
 }
 
 /// Count of new episodes waiting, as a small glowing ice dot.

@@ -13,6 +13,7 @@ import '../../widgets/media_cards.dart';
 import '../history/continue_watching_row.dart';
 import '../library/episode_tracker.dart';
 import '../library/library_store.dart';
+import '../library/lists_view.dart';
 import '../library/new_episodes_row.dart';
 import '../../sync/simkl.dart';
 import '../shell/app_shell.dart';
@@ -104,6 +105,7 @@ class _HomePageState extends ConsumerState<HomePage> {
         if (!hasTmdb) const _TmdbBanner(),
         const ContinueWatchingRow(),
         const NewEpisodesRow(),
+        const PinnedListRows(),
         if (library.isNotEmpty)
           MediaRow(
             title: 'Up next from your library',

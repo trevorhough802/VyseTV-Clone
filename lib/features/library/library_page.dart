@@ -12,6 +12,9 @@ import '../../widgets/effects.dart';
 import '../../widgets/media_cards.dart';
 import 'coming_up.dart';
 import 'library_store.dart';
+import 'lists_view.dart';
+
+enum _View { titles, lists, comingUp }
 
 enum _Sort {
   recent('Recently added', Icons.schedule_rounded),
@@ -36,7 +39,7 @@ class LibraryPage extends ConsumerStatefulWidget {
 class _LibraryPageState extends ConsumerState<LibraryPage> {
   MediaType? _type;
   _Sort _sort = _Sort.recent;
-  bool _comingUp = false;
+  _View _view = _View.titles;
 
   @override
   Widget build(BuildContext context) {
@@ -99,21 +102,26 @@ class _LibraryPageState extends ConsumerState<LibraryPage> {
                             ])
                               Pill(
                                 label: label,
-                                selected: !_comingUp && _type == type,
+                                selected:
+                                    _view == _View.titles && _type == type,
                                 onTap: () => setState(() {
                                   _type = type;
-                                  _comingUp = false;
+                                  _view = _View.titles;
                                 }),
                               ),
-                            Pill(
-                              label: 'Coming up',
-                              selected: _comingUp,
-                              onTap: () => setState(() => _comingUp = true),
-                            ),
+                            for (final (label, view) in [
+                              ('Lists', _View.lists),
+                              ('Coming up', _View.comingUp),
+                            ])
+                              Pill(
+                                label: label,
+                                selected: _view == view,
+                                onTap: () => setState(() => _view = view),
+                              ),
                           ],
                         ),
                       ),
-                      if (!_comingUp)
+                      if (_view == _View.titles)
                         SortMenu<_Sort>(
                           value: _sort,
                           options: _Sort.values,
@@ -128,8 +136,10 @@ class _LibraryPageState extends ConsumerState<LibraryPage> {
             ),
           ),
         ),
-        if (_comingUp)
+        if (_view == _View.comingUp)
           const ComingUpSliver()
+        else if (_view == _View.lists)
+          const ListsSliver()
         else if (entries.isEmpty)
           SliverFillRemaining(
             hasScrollBody: false,

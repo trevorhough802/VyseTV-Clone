@@ -5,6 +5,7 @@ import '../features/details/details_page.dart';
 import '../features/discover/discover_page.dart';
 import '../features/home/home_page.dart';
 import '../features/library/library_page.dart';
+import '../features/library/list_page.dart';
 import '../features/person/person_page.dart';
 import '../features/player/player_page.dart';
 import '../features/profiles/profile_picker_page.dart';
@@ -117,6 +118,12 @@ final appRouter = GoRouter(
           manage: s.uri.queryParameters['manage'] == '1',
         ),
       ),
+    ),
+    GoRoute(
+      path: '/list/:id',
+      parentNavigatorKey: rootNavigatorKey,
+      pageBuilder: (_, s) =>
+          _zoomPage(s, ListPage(id: s.pathParameters['id']!)),
     ),
     GoRoute(
       path: '/person/:id',
